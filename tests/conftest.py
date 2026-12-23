@@ -8,7 +8,7 @@ from gallery.config import Config
 
 
 def jpeg(size=(300, 200), color="teal", *, taken=None, camera=None, lens=None,
-         orientation=None, icc=None) -> bytes:
+         orientation=None, icc=None, exposure=None) -> bytes:
     exif = Image.Exif()
     if camera:
         exif[0x0110] = camera
@@ -19,6 +19,8 @@ def jpeg(size=(300, 200), color="teal", *, taken=None, camera=None, lens=None,
         details[0x9003] = taken
     if lens:
         details[0xA434] = lens
+    if exposure:  # seconds, f-number, ISO, millimetres
+        details.update(zip((0x829A, 0x829D, 0x8827, 0x920A), exposure))
     buffer = io.BytesIO()
     options = {"icc_profile": icc} if icc else {}
     Image.new("RGB", size, color).save(

@@ -103,3 +103,16 @@ def test_newer_database_is_refused(config):
     raw.close()
     with pytest.raises(RuntimeError):
         db.connect(config.database)
+
+
+@pytest.mark.parametrize("exposure, expected", [
+    ((1 / 60, 4.0, 800, 10.0), ("1/60 s", "f/4", "800", "10 mm")),
+    ((0.25, 5.6, 100, 4.25), ("1/4 s", "f/5.6", "100", "4.2 mm")),
+    ((1 / 3, 22.0, 100, 16.0), ("0.3 s", "f/22", "100", "16 mm")),
+    ((30.0, 9.0, 100, 22.0), ("30 s", "f/9", "100", "22 mm")),
+    ((0.0, 0.0, 0, 0.0), (None, None, None, None)),
+])
+def test_exposure(conn, config, exposure, expected):
+    library.import_bytes(conn, config, jpeg(exposure=exposure), "a.jpg")
+    photo = db.list_photos(conn)[0]
+    assert tuple(photo[name] for name in db.EXPOSURE_COLUMNS) == expected

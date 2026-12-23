@@ -7,7 +7,12 @@ import unicodedata
 from collections.abc import Iterable
 from pathlib import Path
 
-SCHEMA_VERSION = 3
+from PIL import Image
+
+from . import images
+
+SCHEMA_VERSION = 4
+EXPOSURE_COLUMNS = ("exposure_time", "aperture", "iso", "focal_length")
 
 GALLERIES = """
 CREATE TABLE galleries (
@@ -36,6 +41,10 @@ CREATE TABLE photos (
   published     INTEGER NOT NULL DEFAULT 0 CHECK (published IN (0, 1)),
   position      INTEGER,
   imported_at   TEXT NOT NULL,
+  exposure_time TEXT,
+  aperture      TEXT,
+  iso           TEXT,
+  focal_length  TEXT,
   CHECK (published = 0 OR gallery_id IS NOT NULL)
 );
 CREATE INDEX photos_by_gallery ON photos (gallery_id);
@@ -108,8 +117,10 @@ def connect(path: Path) -> sqlite3.Connection:
             f" PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
         )
         return conn
-    if version == 2:
-        _add_gallery_description(conn, path)
+    if version in (2, 3):
+        if version == 2:
+            _upgrade(conn, path, 2, _add_gallery_description)
+        _upgrade(conn, path, 3, _add_exposure)
         return conn
     conn.close()
     if version > SCHEMA_VERSION:
@@ -120,25 +131,53 @@ def connect(path: Path) -> sqlite3.Connection:
     )
 
 
-def _add_gallery_description(conn: sqlite3.Connection, path: Path) -> None:
-    """Version 2 to 3. Small and safe enough to happen by itself, after a backup."""
+def _upgrade(conn: sqlite3.Connection, path: Path, old: int, change) -> None:
+    """One small step to the next version, by itself but after a backup."""
     with conn:
         conn.execute("BEGIN IMMEDIATE")
-        if _version(conn) != 2:
+        if _version(conn) != old:
             return  # another process was faster
         # Read through a second connection: SQLite does not copy a database
         # through the connection that holds its write lock.
         source = sqlite3.connect(path)
-        copy = sqlite3.connect(path.with_name(f"{path.name}.v2.bak"))
+        copy = sqlite3.connect(path.with_name(f"{path.name}.v{old}.bak"))
         try:
             source.backup(copy)
         finally:
             copy.close()
             source.close()
+        change(conn, path)
+        conn.execute(f"PRAGMA user_version = {old + 1}")
+
+
+def _add_gallery_description(conn: sqlite3.Connection, path: Path) -> None:
+    conn.execute("ALTER TABLE galleries ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+
+
+def _add_exposure(conn: sqlite3.Connection, path: Path) -> None:
+    for column in EXPOSURE_COLUMNS:
+        conn.execute(f"ALTER TABLE photos ADD COLUMN {column} TEXT")
+    _fill_exposure(conn, path)
+
+
+def _fill_exposure(conn: sqlite3.Connection, path: Path) -> None:
+    """Read the exposure of photos imported before it was stored."""
+    originals = {
+        file.name.split("_")[0]: file
+        for file in (path.parent / "originals").rglob("*_*") if file.is_file()
+    }
+    for photo_id, key in conn.execute("SELECT id, key FROM photos").fetchall():
+        try:
+            with Image.open(originals[key]) as image:
+                metadata = images.read_metadata(image)
+        except (KeyError, OSError):
+            continue  # missing or unreadable original: the values stay empty
         conn.execute(
-            "ALTER TABLE galleries ADD COLUMN description TEXT NOT NULL DEFAULT ''"
+            "UPDATE photos SET exposure_time = ?, aperture = ?, iso = ?,"
+            " focal_length = ? WHERE id = ?",
+            (metadata.exposure_time, metadata.aperture, metadata.iso,
+             metadata.focal_length, photo_id),
         )
-        conn.execute("PRAGMA user_version = 3")
 
 
 def _version(conn: sqlite3.Connection) -> int:
@@ -160,6 +199,7 @@ def migrate(path: Path) -> Path | None:
             f"BEGIN IMMEDIATE; {TAGS_TO_GALLERIES}"
             f" PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
         )
+        _fill_exposure(conn, path)
         return backup
     finally:
         conn.close()

@@ -36,7 +36,7 @@ automatic tagging, multiple languages.
 | Look | Like a photo book on black: black wall, soft white ink, pale heather as the only accent, Baskerville or a similar system serif, large and small plates with wide margins | Photos are the focus; a faint line inside each picture keeps an edge on dark ones |
 | Public language | German, Swiss spelling (`ss`, never `ß`) | |
 | Admin, code, docs language | English | |
-| Shown to visitors | Title, description, date, camera, lens, gallery and its description | File name and time of day are never exported |
+| Shown to visitors | Title, description, date, camera, lens, exposure time, aperture, ISO, focal length, gallery and its description | File name and time of day are never exported |
 | Grouping | Each photo is in one gallery or none; no tags | Simple to understand, and matches folders |
 | Publishing | Needs a gallery *and* the status "published" | A gallery can be prepared before it goes online |
 | Folders in `originals/` | Follow the galleries; the database decides | Collection stays readable without this program |
@@ -99,6 +99,10 @@ CREATE TABLE photos (
   published     INTEGER NOT NULL DEFAULT 0 CHECK (published IN (0, 1)),
   position      INTEGER,                -- reserved for manual sorting
   imported_at   TEXT NOT NULL,
+  exposure_time TEXT,                   -- as displayed: 1/250 s
+  aperture      TEXT,                   -- f/6.3
+  iso           TEXT,                   -- 200
+  focal_length  TEXT,                   -- 100 mm
   CHECK (published = 0 OR gallery_id IS NOT NULL)
 );
 
@@ -123,6 +127,8 @@ CREATE TABLE galleries (
   the tag with the most photos. Published photos without a tag become drafts.
 - Version 3 added the gallery description. This happens by itself at the next
   start, after a backup to `gallery.db.v2.bak`.
+- Version 4 added exposure time, aperture, ISO and focal length in the same way
+  (`gallery.db.v3.bak`), and reads them from the originals of existing photos.
 - Default journal mode, not WAL: the folder may be shared between macOS and a
   Linux sandbox, where WAL is unreliable.
 
@@ -141,7 +147,7 @@ are left alone.
    image types as skipped.
 2. Compute the SHA-256. Skip the file if it is already in the database.
 3. Open the image fully, so damaged files are rejected before being stored.
-4. Read dimensions, capture date, camera and lens. Invalid values become NULL.
+4. Read dimensions, capture date, camera, lens and exposure. Invalid values become NULL.
 5. Copy to `library/originals/` through a temporary file and rename.
 6. Insert as **draft**, in the chosen gallery if any. Create the admin thumbnail.
 
@@ -212,6 +218,10 @@ has a plain background.
     "date": "2017-07-14",
     "camera": "Canon EOS 60D",
     "lens": null,
+    "exposure_time": "1/250 s",
+    "aperture": "f/6.3",
+    "iso": "200",
+    "focal_length": "100 mm",
     "gallery": "voegel",
     "width": 5472,
     "height": 3648,
@@ -245,12 +255,13 @@ a subfolder. The header has the tabs **Home** and **Galerien**.
   then two. `app.js` knows the large places only to choose `sizes`; change both
   together. Portraits are shown whole on black inside a thin frame.
 - **Full view** (`&foto=<key>`): `<dialog>` with title, description, date
-  (`14. Juli 2017`), camera and lens. Arrow keys, Escape, buttons and swiping, within the gallery.
+  (`14. Juli 2017`), camera, lens and exposure. Arrow keys, Escape, buttons and swiping, within the gallery.
   In wide windows text and buttons stand in a column beside the photo, otherwise
   above and below; nothing covers it. Photos cross-fade.
 - **Info button:** an "i" at the top right of a thumbnail, visible while the
   mouse is over the picture. Hovering over it opens a panel: for a gallery its
-  description, for a photo title, description, date, camera and lens. Empty
+  description, for a photo title, description, date, camera, lens and exposure (on one
+  line: `1/250 s · f/6.3 · ISO 200 · 100 mm`). Empty
   entries are left out; with none there is no button. Enter toggles the panel,
   Escape closes it.
 - **Without a mouse** (`hover: none`): galleries always show the button and a tap

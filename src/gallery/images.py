@@ -1,6 +1,7 @@
 """Reading metadata, colour conversion and resizing."""
 
 import io
+import math
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -14,6 +15,10 @@ EXIF_SUB_IFD = 0x8769
 EXIF_TAKEN_AT = 0x9003
 EXIF_CAMERA = 0x0110
 EXIF_LENS = 0xA434
+EXIF_EXPOSURE_TIME = 0x829A
+EXIF_APERTURE = 0x829D
+EXIF_ISO = 0x8827
+EXIF_FOCAL_LENGTH = 0x920A
 
 
 @dataclass(frozen=True)
@@ -21,6 +26,10 @@ class Metadata:
     taken_at: str | None
     camera: str | None
     lens: str | None
+    exposure_time: str | None  # as displayed, like the next three
+    aperture: str | None
+    iso: str | None
+    focal_length: str | None
 
 
 def open_jpeg(data: bytes) -> Image.Image:
@@ -37,7 +46,35 @@ def read_metadata(image: Image.Image) -> Metadata:
         taken_at=_parse_date(details.get(EXIF_TAKEN_AT)),
         camera=_clean(exif.get(EXIF_CAMERA)),
         lens=_clean(details.get(EXIF_LENS)),
+        exposure_time=_exposure_time(_number(details.get(EXIF_EXPOSURE_TIME))),
+        aperture=_format("f/{}", _number(details.get(EXIF_APERTURE))),
+        iso=_format("{}", _number(details.get(EXIF_ISO))),
+        focal_length=_format("{} mm", _number(details.get(EXIF_FOCAL_LENGTH))),
     )
+
+
+def _number(value) -> float | None:
+    """A positive number, or None. Cameras write 0 or 0/0 for unknown values."""
+    if isinstance(value, tuple) and value:
+        value = value[0]
+    try:
+        number = float(value)
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+    return number if math.isfinite(number) and number > 0 else None
+
+
+def _format(pattern: str, number: float | None) -> str | None:
+    """At most one decimal, and none if it is zero."""
+    text = f"{number or 0:.1f}".removesuffix(".0")
+    return pattern.format(text) if text != "0" else None
+
+
+def _exposure_time(seconds: float | None) -> str | None:
+    """Written as on cameras: 1/250 s, but 0.3 s and longer as a decimal."""
+    if seconds is None or seconds >= 0.29:
+        return _format("{} s", seconds)
+    return f"1/{round(1 / seconds)} s"
 
 
 def _clean(value) -> str | None:

@@ -39,8 +39,8 @@ def test_drafts_and_private_fields_stay_local(conn, config):
         {"slug": "offen", "name": "Offen", "description": "Text"}
     ]
     assert set(data["photos"][0]) == {
-        "key", "title", "description", "date", "camera", "lens", "gallery", "width",
-        "height", "images"
+        "key", "title", "description", "date", "camera", "lens", "exposure_time",
+        "aperture", "iso", "focal_length", "gallery", "width", "height", "images"
     }
     assert (data["photos"][0]["camera"], data["photos"][0]["lens"]) == ("Cam", "Lens")
     assert data["photos"][0]["date"] == "2017-07-14"

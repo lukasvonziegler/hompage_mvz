@@ -126,6 +126,10 @@ class _Importer:
                 "height": height,
                 "camera": metadata.camera,
                 "lens": metadata.lens,
+                "exposure_time": metadata.exposure_time,
+                "aperture": metadata.aperture,
+                "iso": metadata.iso,
+                "focal_length": metadata.focal_length,
                 "imported_at": datetime.now().isoformat(timespec="seconds"),
             }
             # Without a gallery folder; arrange_originals moves it there.
