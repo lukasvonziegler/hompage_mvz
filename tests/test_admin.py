@@ -25,6 +25,11 @@ def photos(conn, config):
     return db.list_photos(conn)
 
 
+@pytest.fixture
+def berg(conn):
+    return db.create_gallery(conn, "Berg")
+
+
 def wait_for_job(client):
     for _ in range(200):
         job = client.get("/job").json
@@ -34,7 +39,8 @@ def wait_for_job(client):
     raise AssertionError("job did not finish")
 
 
-def test_foreign_requests_are_rejected(client, photos, conn):
+def test_foreign_requests_are_rejected(client, photos, conn, berg):
+    db.set_gallery(conn, [photos[0]["id"]], berg)
     body = {"ids": [photos[0]["id"]], "action": "publish"}
     assert client.get("/", headers={"Host": "evil.example"}).status_code == 403
     for headers in ({}, {"Origin": "http://evil.example"}, {"Origin": "null"}):
@@ -44,21 +50,25 @@ def test_foreign_requests_are_rejected(client, photos, conn):
     assert len(db.list_photos(conn, state="published")) == 1
 
 
-def test_bulk_actions(client, photos, conn, config):
+def test_bulk_actions(client, photos, conn, config, berg):
     ids = [photo["id"] for photo in photos]
 
-    def bulk(action, tags=""):
+    def bulk(action, status=200, **values):
         response = client.post(
-            "/photos/bulk", json={"ids": ids, "action": action, "tags": tags},
-            headers=LOCAL,
+            "/photos/bulk", json={"ids": ids, "action": action} | values, headers=LOCAL
         )
-        assert response.status_code == 200, response.text
+        assert response.status_code == status, response.text
 
-    bulk("add", "Berg, See")
-    bulk("remove", "berg")
-    assert [t["photos"] for t in db.list_tags(conn)] == [0, 3]
+    bulk("publish", 400)
+    bulk("move", 400, gallery="999")
+    bulk("move", gallery=str(berg))
+    assert len(list((config.originals / "berg").iterdir())) == 3
     bulk("publish")
+    assert len(db.list_photos(conn, state="published")) == 3
     bulk("unpublish")
+    bulk("publish")
+    bulk("remove")
+    assert len(db.list_photos(conn, state="unassigned")) == 3
     assert len(db.list_photos(conn, state="draft")) == 3
     bulk("delete")
     assert db.list_photos(conn) == [] and len(list(config.trash.iterdir())) == 3
@@ -66,21 +76,23 @@ def test_bulk_actions(client, photos, conn, config):
 
 @pytest.mark.parametrize("body", [
     None, [], {"ids": "1", "action": "delete"}, {"ids": [1], "action": "explode"},
-    {"ids": [], "action": "delete"}, {"ids": [1], "action": "add", "tags": " , "},
+    {"ids": [], "action": "delete"}, {"ids": [1], "action": "move", "gallery": ""},
 ])
 def test_invalid_bulk_requests(client, photos, conn, body):
     assert client.post("/photos/bulk", json=body, headers=LOCAL).status_code == 400
     assert len(db.list_photos(conn)) == 3
 
 
-def test_edit_photo_keeps_time_and_navigates(client, photos, conn):
+def test_edit_photo_keeps_time_and_navigates(client, photos, conn, config, berg):
     first, second, _ = photos
     form = {"title": " <b>Hallo</b> ", "description": "Text", "date": "2020-01-03",
-            "tags": "Berg", "published": "1", "then": "next"}
-    response = client.post(f"/photo/{first['key']}?state=untagged", data=form, headers=LOCAL)
-    assert response.location == f"/photo/{second['key']}?state=untagged"
+            "gallery": berg, "published": "1", "then": "next"}
+    response = client.post(f"/photo/{first['key']}?state=unassigned", data=form, headers=LOCAL)
+    assert response.location == f"/photo/{second['key']}?state=unassigned"
     saved = db.get_photo(conn, first["key"])
     assert saved["title"] == "<b>Hallo</b>" and saved["published"] == 1
+    assert saved["gallery_id"] == berg
+    assert library.original_path(config, saved).parent.name == "berg"
     assert saved["taken_at"] == "2020-01-03T12:00:00"
     page = client.get(f"/photo/{first['key']}").text
     assert "&lt;b&gt;Hallo" in page and "<b>Hallo" not in page
@@ -91,34 +103,46 @@ def test_edit_photo_keeps_time_and_navigates(client, photos, conn):
     assert db.get_photo(conn, first["key"])["taken_at"] is None
     bad = client.post(f"/photo/{first['key']}", data=form | {"date": "x"}, headers=LOCAL)
     assert bad.status_code == 400
+    bad = client.post(f"/photo/{first['key']}", data=form | {"gallery": ""}, headers=LOCAL)
+    assert bad.status_code == 400
 
 
-def test_photo_outside_the_filter_still_has_neighbours(client, photos, conn):
-    db.add_tags(conn, [photos[1]["id"]], ["Berg"])
-    page = client.get(f"/photo/{photos[1]['key']}?state=untagged").text
+def test_photo_outside_the_filter_still_has_neighbours(client, photos, conn, berg):
+    db.set_gallery(conn, [photos[1]["id"]], berg)
+    page = client.get(f"/photo/{photos[1]['key']}?state=unassigned").text
     assert f"/photo/{photos[0]['key']}?" in page
     assert f"/photo/{photos[2]['key']}?" in page
 
 
-def test_tag_pages(client, photos, conn):
-    db.add_tags(conn, [photos[0]["id"]], ["Berg"])
-    db.add_tags(conn, [photos[1]["id"]], ["Berge"])
-    berge = db.find_tag(conn, "Berge")["id"]
-    page = client.post(f"/tags/{berge}/rename", data={"name": "BERG"}, headers=LOCAL)
-    assert "already exists" in page.text and len(db.list_tags(conn)) == 2
-    berg = db.find_tag(conn, "Berg")["id"]
-    client.post(f"/tags/{berge}/merge", data={"target": berg}, headers=LOCAL)
-    assert [(t["name"], t["photos"]) for t in db.list_tags(conn)] == [("Berg", 2)]
-    client.post(f"/tags/{berg}/delete", headers=LOCAL)
-    assert db.list_tags(conn) == []
+def test_gallery_pages(client, photos, conn, config):
+    def post(path, **data):
+        return client.post(f"/galleries{path}", data=data, headers=LOCAL)
+
+    assert post("", name="  ").status_code == 400
+    assert post("", name="Berg").status_code == 302
+    assert (config.originals / "berg").is_dir()
+    assert "already exists" in post("", name="BERG").text
+    post("", name="Berge")
+    berg, berge = (db.find_gallery(conn, name)["id"] for name in ("Berg", "Berge"))
+    db.set_gallery(conn, [photos[0]["id"]], berg)
+    db.set_gallery(conn, [photos[1]["id"]], berge)
+    assert "Merge “Berge” into it" in post(f"/{berge}/rename", name="BERG").text
+    assert len(db.list_galleries(conn)) == 2
+    assert post(f"/{berge}/merge", target="999").status_code == 400
+    post(f"/{berge}/merge", target=berg)
+    assert [(g["name"], g["photos"]) for g in db.list_galleries(conn)] == [("Berg", 2)]
+    post(f"/{berg}/rename", name="Alpen")
+    assert len(list((config.originals / "alpen").iterdir())) == 2
+    post(f"/{berg}/delete")
+    assert db.list_galleries(conn) == [] and len(db.list_photos(conn)) == 3
 
 
-def test_upload_import_build_preview(client, conn, source):
-    upload = {"file": (io.BytesIO(jpeg(color="pink")), "x.jpg")}
+def test_upload_import_build_preview(client, conn, source, berg):
+    upload = {"file": (io.BytesIO(jpeg(color="pink")), "x.jpg"), "gallery": berg}
     response = client.post("/import/file", data=upload, headers=LOCAL)
     assert response.json["status"] == "imported"
     (source / "y.jpg").write_bytes(jpeg(color="gold"))
-    client.post("/import/folder", data={"folder": str(source)}, headers=LOCAL)
+    client.post("/import/folder", data={"folder": str(source), "gallery": berg}, headers=LOCAL)
     assert "1 imported" in wait_for_job(client)["message"]
 
     db.set_published(conn, [p["id"] for p in db.list_photos(conn)], True)
@@ -134,8 +158,8 @@ def test_failed_job_reports_the_error(client):
     assert job["failed"] and "Not a folder" in job["message"]
 
 
-def test_all_pages_render(client, photos):
-    for url in ("/", "/?state=draft", "/?tag=1", "/?tag=abc", "/tags", "/import",
+def test_all_pages_render(client, photos, berg):
+    for url in ("/", "/?state=draft", "/?gallery=1", "/?gallery=abc", "/galleries", "/import",
                 f"/thumb/{photos[0]['key']}", f"/original/{photos[0]['key']}"):
         assert client.get(url).status_code == 200, url
     assert client.get("/photo/unknown").status_code == 404

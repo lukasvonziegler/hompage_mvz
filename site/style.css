@@ -13,21 +13,39 @@ body { margin: 0; color: var(--text); font: 1rem/1.5 "Avenir Next", Avenir, "Seg
 :focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 
-header { padding: clamp(1.5rem, 5vw, 3.5rem) var(--space) 1.25rem; }
-h1 { margin: 0 0 1.25rem; font-size: clamp(1.8rem, 4vw, 2.75rem); font-weight: 500; line-height: 1.1; letter-spacing: -.015em; }
-#filter { display: flex; flex-wrap: wrap; gap: .1rem 1.35rem; margin-bottom: .75rem; }
-#filter button { padding: .35rem 0; color: var(--muted); border-bottom: 2px solid transparent; }
-#filter button:hover:enabled { color: var(--text); }
-#filter button[aria-pressed=true] { color: var(--text); border-color: currentColor; }
-#filter button:disabled { opacity: .4; cursor: default; }
-#filter span { margin-left: .35em; font-size: .8em; font-variant-numeric: tabular-nums; }
-#status { margin: 0; font-size: .9rem; color: var(--muted); }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 2rem; padding: 1.25rem var(--space); }
+nav { display: flex; gap: 1.5rem; margin-left: auto; }
+nav a { padding: .35rem 0; color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent; }
+nav a:hover { color: var(--text); }
+nav a[aria-current] { color: var(--text); border-color: currentColor; }
+.brand { color: var(--text); font-weight: 500; text-decoration: none; }
+h1 { margin: 0; font-size: clamp(1.8rem, 4vw, 2.75rem); font-weight: 500; line-height: 1.1; letter-spacing: -.015em; overflow-wrap: anywhere; }
 .message { padding: 0 var(--space); }
 
-#grid { display: grid; gap: clamp(.4rem, .8vw, .75rem); padding: 0 var(--space) var(--space); grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr)); }
-#grid a { display: block; aspect-ratio: 3 / 2; overflow: hidden; background: #1d1f20; }
-#grid img { display: block; width: 100%; height: 100%; object-fit: cover; transition: opacity .2s; }
-#grid a:hover img { opacity: .82; }
+.home { min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; }
+#wallpaper { position: fixed; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; }
+/* Keeps the text readable on any photo. */
+.home::before { content: ""; position: fixed; inset: 0; z-index: -1; background: linear-gradient(rgb(10 10 11 / .55), rgb(10 10 11 / .1) 30%, rgb(10 10 11 / .15) 50%, rgb(10 10 11 / .75)); }
+.home nav a { color: var(--text); }
+.home main { margin-top: auto; padding: 2rem var(--space) clamp(2rem, 8vh, 5rem); }
+.home h1 { font-size: clamp(2.4rem, 7vw, 5rem); }
+.home p { margin: .75rem 0 1.75rem; font-size: clamp(1.1rem, 2vw, 1.4rem); }
+.enter { display: inline-block; padding: .6rem 1.2rem; color: var(--text); text-decoration: none; border: 1px solid currentColor; border-radius: 3px; background: rgb(10 10 11 / .35); transition: background .2s; }
+.enter:hover { background: rgb(10 10 11 / .7); }
+
+.intro { padding: clamp(1rem, 3vw, 2rem) var(--space) 1.25rem; }
+#back { display: inline-block; margin-bottom: .75rem; color: var(--muted); text-decoration: none; }
+#back:hover { color: var(--text); }
+#heading:focus { outline: none; }
+#status { margin: .6rem 0 0; font-size: .9rem; color: var(--muted); }
+
+.grid { display: grid; gap: clamp(.4rem, .8vw, .75rem); padding: 0 var(--space) var(--space); grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr)); }
+.grid img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; background: #1d1f20; transition: opacity .2s; }
+.grid a { display: block; color: inherit; text-decoration: none; }
+.grid a:hover img { opacity: .82; }
+#galleries { row-gap: 1.75rem; column-gap: 1.25rem; }
+#galleries h2 { margin: .6rem 0 0; font-size: 1.15rem; font-weight: 500; line-height: 1.3; overflow-wrap: anywhere; }
+#galleries p { margin: 0; font-size: .9rem; color: var(--muted); }
 
 #viewer { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #0a0a0b; color: var(--text); overflow: hidden; }
 #viewer[open] { display: grid; grid-template-rows: minmax(0, 1fr) auto; }

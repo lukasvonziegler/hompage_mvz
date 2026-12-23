@@ -7,12 +7,15 @@ from PIL import Image, ImageCms
 from gallery import builder, db, images, library
 
 
-def add(conn, config, name, *, published=True, tags=(), **options):
+def add(conn, config, name, *, published=True, gallery="Alle", **options):
     library.import_bytes(conn, config, jpeg(**options), name)
     photo = next(p for p in db.list_photos(conn) if p["original_name"] == name)
-    db.add_tags(conn, [photo["id"]], tags)
+    found = db.find_gallery(conn, gallery)
+    gallery_id = found["id"] if found else db.create_gallery(conn, gallery)
+    db.set_gallery(conn, [photo["id"]], gallery_id)
+    library.arrange_originals(conn, config)
     db.set_published(conn, [photo["id"]], published)
-    return photo
+    return db.get_photo(conn, photo["key"])
 
 
 def dist_text(config):
@@ -23,21 +26,21 @@ def dist_text(config):
 
 
 def test_drafts_and_private_fields_stay_local(conn, config):
-    public = add(conn, config, "geheim-name.jpg", color="red", tags=["Offen"],
+    public = add(conn, config, "geheim-name.jpg", color="red", gallery="Offen",
                  taken="2017:07:14 10:20:30", camera="GeheimCam", lens="GeheimLens")
-    draft = add(conn, config, "entwurf.jpg", published=False, tags=["Privat"])
+    draft = add(conn, config, "entwurf.jpg", published=False, gallery="Privat")
     result = builder.build(conn, config)
     assert (result.photos, result.failed) == (1, [])
 
     data = json.loads((config.dist / "photos.json").read_text())
-    assert data["tags"] == [{"slug": "offen", "name": "Offen"}]
+    assert data["galleries"] == [{"slug": "offen", "name": "Offen"}]
     assert set(data["photos"][0]) == {
-        "key", "title", "description", "date", "tags", "width", "height", "images"
+        "key", "title", "description", "date", "gallery", "width", "height", "images"
     }
     assert data["photos"][0]["date"] == "2017-07-14"
     text = dist_text(config)
     assert public["key"] in text
-    for private in (draft["key"], "entwurf", "Privat", "geheim", "Geheim", "10:20"):
+    for private in (draft["key"], "entwurf", "Privat", "privat", "geheim", "Geheim", "10:20"):
         assert private not in text
 
 
@@ -145,8 +148,34 @@ def test_missing_original_is_reported_and_left_out(conn, config):
     assert [name for name, _ in result.failed] == ["a.jpg"]
 
 
-def test_page_is_complete(conn, config):
+def test_pages_are_complete(conn, config):
     builder.build(conn, config)
-    page = (config.dist / "index.html").read_text()
-    assert "{{" not in page and "app.js?v=" in page and "style.css?v=" in page
+    for name in ("index.html", "galerien.html"):
+        page = (config.dist / name).read_text()
+        assert "{{" not in page and "style.css?v=" in page
+    assert "app.js?v=" in page
     assert "ß" not in dist_text(config)
+
+
+def test_wallpaper(conn, config):
+    home = config.dist / "index.html"
+    assert builder.build(conn, config).failed == []  # it is optional
+    assert "<img" not in home.read_text()
+
+    data = jpeg((900, 600), camera="GeheimCam")
+    library.import_bytes(conn, config, data, "draft.jpg")
+    config.wallpaper.write_bytes(data)
+    builder.build(conn, config)
+    files = sorted(path.name for path in (config.dist / "img").iterdir())
+    assert len(files) == 3 and all(name in home.read_text() for name in files)
+    # The same photo is a draft in the library, which must not show.
+    assert db.list_photos(conn)[0]["key"] not in dist_text(config)
+    with Image.open(config.dist / "img" / files[0]) as image:
+        assert not image.getexif()
+
+    config.wallpaper.write_bytes(jpeg((300, 200)))
+    assert builder.build(conn, config).removed == 3
+    config.wallpaper.write_bytes(b"broken")
+    result = builder.build(conn, config)
+    assert [name for name, _ in result.failed] == ["wallpaper.jpg"]
+    assert "<img" not in home.read_text()

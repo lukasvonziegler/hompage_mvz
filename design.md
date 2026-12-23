@@ -1,12 +1,12 @@
 # Design: photo gallery
 
-Status: MVP implemented (build order steps 1 to 3), awaiting feedback.
+Status: MVP implemented; tags replaced by galleries, awaiting feedback.
 Last updated 2026-12-23.
 
 ## 1. Goal
 
 Organise a photo collection locally and show the published part of it as a
-static website that visitors can filter by tag.
+static website with a home page and a list of galleries.
 
 ```
 photos → import → library/ (originals + SQLite) → build → dist/ → [later] rsync → Hostpoint
@@ -20,7 +20,7 @@ photos → import → library/ (originals + SQLite) → build → dist/ → [lat
 
 ### Not in the MVP
 
-Deployment, logins, comments, albums, map, manual sorting, RAW/HEIC files,
+Deployment, logins, comments, map, manual sorting, RAW/HEIC files,
 automatic tagging, multiple languages.
 
 ## 2. Decisions
@@ -36,8 +36,10 @@ automatic tagging, multiple languages.
 | Look | Dark, minimal | Photos are the focus |
 | Public language | German, Swiss spelling (`ss`, never `ß`) | |
 | Admin, code, docs language | English | |
-| Shown to visitors | Title, description, date, tags | Camera and lens are stored but never exported |
-| Several tags selected | Photo must have all of them | Each tag narrows the result |
+| Shown to visitors | Title, description, date, gallery | Camera and lens are stored but never exported |
+| Grouping | Each photo is in one gallery or none; no tags | Simple to understand, and matches folders |
+| Publishing | Needs a gallery *and* the status "published" | A gallery can be prepared before it goes online |
+| Folders in `originals/` | Follow the galleries; the database decides | Collection stays readable without this program |
 
 ## 3. Example data
 
@@ -60,17 +62,19 @@ src/gallery/
   config.py      paths, image sizes, site title
   db.py          schema, migrations, queries
   files.py       safe file writing
-  library.py     import, thumbnails, deletion
+  library.py     import, gallery folders, thumbnails, deletion
   images.py      metadata, orientation, colour conversion, resizing
   builder.py     generate dist/
   cli.py         commands
   admin/         Flask app, templates, static files
-site/            public index.html, style.css, app.js
+site/            public index.html, galerien.html, style.css, app.js
 tests/
 example_data/    not in git
 library/         not in git, THE FOLDER TO BACK UP
   gallery.db
-  originals/     <key>_<original name>
+  wallpaper.jpg  background of the home page, optional
+  originals/     <key>_<original name>, for photos without a gallery
+    <slug>/      the same, one folder per gallery
   thumbs/        admin thumbnails, can be regenerated
   trash/         originals of deleted photos
 dist/            not in git, can always be rebuilt
@@ -91,34 +95,42 @@ CREATE TABLE photos (
   height        INTEGER NOT NULL,
   camera        TEXT,
   lens          TEXT,
+  gallery_id    INTEGER REFERENCES galleries(id),  -- or NULL
   published     INTEGER NOT NULL DEFAULT 0 CHECK (published IN (0, 1)),
   position      INTEGER,                -- reserved for manual sorting
-  imported_at   TEXT NOT NULL
+  imported_at   TEXT NOT NULL,
+  CHECK (published = 0 OR gallery_id IS NOT NULL)
 );
 
-CREATE TABLE tags (
+CREATE TABLE galleries (
   id   INTEGER PRIMARY KEY,
   name TEXT NOT NULL,                   -- as displayed
   name_key TEXT NOT NULL UNIQUE,        -- normalised and casefolded
-  slug TEXT NOT NULL UNIQUE             -- for URLs
-);
-
-CREATE TABLE photo_tags (
-  photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
-  tag_id   INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
-  PRIMARY KEY (photo_id, tag_id)
+  slug TEXT NOT NULL UNIQUE             -- for URLs and folders
 );
 ```
 
 - `name_key` exists because SQLite's `NOCASE` ignores case only for ASCII, so
-  `Österreich` and `österreich` would count as different tags.
+  `Österreich` and `österreich` would count as different galleries.
 - Slugs turn `ä ö ü` into `ae oe ue` and contain only `a-z 0-9 -`. On a
-  collision, a number is appended.
+  collision, a number is appended. At most 80 characters before that.
 - Foreign keys are switched on for every connection.
 - The schema version is kept in `PRAGMA user_version`. The database file is
   copied before any migration.
+- Version 1 had tags. `gallery migrate` turns them into galleries once; until
+  then the other commands stop with a hint. A photo with several tags goes to
+  the tag with the most photos. Published photos without a tag become drafts.
 - Default journal mode, not WAL: the folder may be shared between macOS and a
   Linux sandbox, where WAL is unreliable.
+
+### Gallery folders
+
+Every change is written to the database first. `arrange_originals` then moves
+files until the folders match, creates missing folders and removes empty ones.
+It can be repeated at any time, also runs when the admin starts, and originals
+are found by their key while a move is unfinished. Folders are therefore
+changed through the admin only: moves made in Finder are undone. Unknown files
+are left alone.
 
 ## 6. Import
 
@@ -128,7 +140,7 @@ CREATE TABLE photo_tags (
 3. Open the image fully, so damaged files are rejected before being stored.
 4. Read dimensions, capture date, camera and lens. Invalid values become NULL.
 5. Copy to `library/originals/` through a temporary file and rename.
-6. Insert as **draft**. Create the admin thumbnail.
+6. Insert as **draft**, in the chosen gallery if any. Create the admin thumbnail.
 
 Source files are never changed. One bad file does not stop the import; a
 summary lists imported, duplicate, skipped and failed files.
@@ -140,16 +152,17 @@ Runs at `http://127.0.0.1:5050` (macOS uses port 5000 for AirPlay).
 **Library**
 - Thumbnail grid; click selects, shift-click selects a range, "select all" uses
   the current filter.
-- Filters: tag, untagged, draft, published, no date.
-- For the selection: add tag, remove tag, publish, unpublish, delete.
+- Filters: gallery, no gallery, draft, published, no date.
+- For the selection: move to gallery, remove from gallery, publish, unpublish, delete.
 
 **Photo**
-- Large view; edit title, description, date, tags (autocomplete) and status.
+- Large view; edit title, description, date, gallery and status.
 - Previous/next within the current filter, also by keyboard.
 
-**Tags**
-- List with photo counts; rename, merge, delete.
+**Galleries**
+- Create, rename, merge, delete; shows photo counts and the folder.
 - Renaming to an existing name offers to merge.
+- Deleting keeps the photos, as drafts without a gallery.
 
 **Import, build, preview**
 - Import by folder path or by dropping files. Files upload one at a time, so
@@ -163,7 +176,7 @@ Runs at `http://127.0.0.1:5050` (macOS uses port 5000 for AirPlay).
   the browser cannot trigger actions.
 - Deleting asks for confirmation, moves the original to `library/trash/` and
   removes the database row. There is no restore button in the MVP; importing
-  the file again works, but its title and tags are lost.
+  the file again works, but its title and description are lost.
 
 ## 8. Build
 
@@ -178,17 +191,22 @@ Runs at `http://127.0.0.1:5050` (macOS uses port 5000 for AirPlay).
 - Measured on 11 example photos: 19 / 65 / 224 / 430 KB on average, so about
   150 MB for all 205. The real total for all 205 is 125 MB.
 
+**Wallpaper**: `library/wallpaper.jpg` is rendered like a photo, without
+metadata, and written into the home page. Its name is derived separately, so it
+does not reveal a draft that is the same photo. Without the file the home page
+has a plain background.
+
 **Data**: `photos.json` contains published photos only:
 
 ```json
 {
-  "tags": [{ "slug": "voegel", "name": "Vögel" }],
+  "galleries": [{ "slug": "voegel", "name": "Vögel" }],
   "photos": [{
     "key": "3fa91c0b77de",
     "title": "",
     "description": "",
     "date": "2017-07-14",
-    "tags": ["voegel"],
+    "gallery": "voegel",
     "width": 5472,
     "height": 3648,
     "images": [{ "src": "img/3fa91c0b77de-r1-400.webp", "width": 400 }]
@@ -198,7 +216,7 @@ Runs at `http://127.0.0.1:5050` (macOS uses port 5000 for AirPlay).
 
 - Fields are listed explicitly in code, so new database columns are never
   published by accident. File name, time of day, camera and lens stay local.
-- Tags without a published photo are left out.
+- Galleries without a published photo are left out.
 - Order: newest first, undated last, then by key so the order is stable.
 
 **Writing `dist/`**
@@ -208,25 +226,26 @@ Runs at `http://127.0.0.1:5050` (macOS uses port 5000 for AirPlay).
 
 ## 9. Public site
 
-One German page, using relative paths so that it works at the domain root or in
-a subfolder.
+Two German pages, using relative paths so that they work at the domain root or in
+a subfolder. The header has the tabs **Home** and **Galerien**.
 
-- **Header:** site title and tag buttons.
-- **Tag filter:** each button shows how many photos would remain. Buttons that
-  would give no result are disabled. "Alle anzeigen" resets the filter.
-- **Grid:** responsive, 3:2 tiles, lazy loading with `srcset`. Portraits are
-  cropped in the grid and complete in the full view.
-- **Full view:** `<dialog>` with title, description, date (`14. Juli 2017`) and
-  tags. Arrow keys, Escape, buttons and swiping. Moves within the filtered set.
-- **Links:** `?tags=voegel,winter` and `&foto=<key>`. The browser's back button
-  works. Unknown values are ignored.
+- **Home** (`index.html`): wallpaper, title, short text, link to the galleries.
+  Needs no JavaScript.
+- **Galleries** (`galerien.html`): sorted by name, each with cover (its newest
+  photo), name and photo count.
+- **Gallery** (`?galerie=voegel`): responsive grid, 3:2 tiles, lazy loading with
+  `srcset`. Portraits are cropped in the grid and complete in the full view.
+- **Full view** (`&foto=<key>`): `<dialog>` with title, description and date
+  (`14. Juli 2017`). Arrow keys, Escape, buttons and swiping, within the gallery.
+- The browser's back button works. Unknown values in the address are ignored.
 - **Accessibility:** keyboard use, visible focus, sufficient contrast, reduced
-  motion respected, alt text from title, otherwise from tags.
-- **Text safety:** titles, descriptions and tags are inserted as text, never as
+  motion respected, alt text from title, otherwise from the gallery.
+- **Text safety:** titles, descriptions and gallery names are inserted as text, never as
   HTML.
 - Messages for an empty gallery, a loading error and disabled JavaScript.
 
-Site title: placeholder `Fotografie`, set in `config.py`.
+Title (`Martin von Ziegler`) and home page text are set in `config.py`. The home
+page text is English by the owner's choice.
 
 ## 10. Commands
 
@@ -234,6 +253,7 @@ Site title: placeholder `Fotografie`, set in `config.py`.
 uv run gallery import <folder>
 uv run gallery admin
 uv run gallery build
+uv run gallery migrate          # turns tags into galleries, once
 uv run gallery preview          # serves dist/ on 127.0.0.1:8000
 ```
 
@@ -246,7 +266,9 @@ Automated tests use small generated images and a temporary library, never
 `library/` or `example_data/`. They cover:
 
 - Import: duplicates, damaged files, missing dates, source files unchanged
-- Tags: umlauts and case, rename, merge without double entries, delete
+- Galleries: umlauts and case, rename, merge, delete, folders follow, interrupted
+  moves are finished
+- Migration: nothing lost, backup made, failure changes nothing
 - Build: drafts and private fields never in `dist/`, no metadata in images,
   Adobe RGB converted, no enlarging, second build renders nothing, unpublished
   photos disappear, unrelated files are not deleted
@@ -260,9 +282,9 @@ Each step ends with a check by the user and a commit.
 
 1. **Foundation:** project, database, import.
    Check: 205 photos imported; a second import adds none.
-2. **Admin GUI:** library, photo, tags, import.
-   Check: tagging real photos is comfortable.
-3. **Public site:** build, grid, filter, full view.
+2. **Admin GUI:** library, photo, galleries, import.
+   Check: sorting real photos into galleries is comfortable.
+3. **Public site:** build, home, galleries, full view.
    Check: desktop and phone size.
 4. **Polish** from feedback.
 
@@ -278,5 +300,4 @@ Not confirmed: whether `rsync` is available on the server; SFTP is the fallback.
 - Upload images first, then JSON and HTML, and delete old files last.
 - Login details stay out of git.
 
-Open: address (own subfolder, subdomain or domain root), final site title,
-whether an Impressum or privacy page is wanted.
+Open: address (own subfolder, subdomain or domain root), whether an Impressum or privacy page is wanted.

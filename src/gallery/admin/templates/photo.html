@@ -14,10 +14,14 @@
     <label>Title <input name="title" value="{{ photo.title }}"></label>
     <label>Description <textarea name="description" rows="4">{{ photo.description }}</textarea></label>
     <label>Date <input name="date" type="date" value="{{ (photo.taken_at or '')[:10] }}"></label>
-    <label>Tags, separated by commas
-      <input name="tags" id="tags" value="{{ names|join(', ') }}" data-tags="{{ tags|map(attribute='name')|list|tojson|forceescape }}" autocomplete="off">
+    <label>Gallery
+      <select name="gallery" id="gallery">
+        <option value="">No gallery</option>
+        {% for gallery in galleries %}<option value="{{ gallery.id }}" {% if photo.gallery_id == gallery.id %}selected{% endif %}>{{ gallery.name }}</option>{% endfor %}
+      </select>
     </label>
-    <label class="check"><input type="checkbox" name="published" {% if photo.published %}checked{% endif %}> Published</label>
+    <label class="check"><input type="checkbox" name="published" id="published" {% if photo.published %}checked{% endif %}> Published</label>
+    <p class="muted" id="needs-gallery" hidden>Only photos in a gallery can be published.</p>
     <div class="row">
       {% if after %}<button name="then" value="next" class="primary">Save and next</button>{% endif %}
       <button name="then" value="stay">Save</button>

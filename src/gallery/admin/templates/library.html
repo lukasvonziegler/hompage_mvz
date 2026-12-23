@@ -5,16 +5,16 @@
   <label>Show
     <select name="state">
       <option value="">All photos</option>
-      {% for value, label in [('untagged', 'Untagged'), ('draft', 'Drafts'), ('published', 'Published'), ('undated', 'No date')] %}
+      {% for value, label in [('unassigned', 'No gallery'), ('draft', 'Drafts'), ('published', 'Published'), ('undated', 'No date')] %}
       <option value="{{ value }}" {% if selected.state == value %}selected{% endif %}>{{ label }}</option>
       {% endfor %}
     </select>
   </label>
-  <label>Tag
-    <select name="tag">
-      <option value="">Any tag</option>
-      {% for tag in tags %}
-      <option value="{{ tag.id }}" {% if selected.tag == tag.id %}selected{% endif %}>{{ tag.name }} ({{ tag.photos }})</option>
+  <label>Gallery
+    <select name="gallery">
+      <option value="">Any gallery</option>
+      {% for gallery in galleries %}
+      <option value="{{ gallery.id }}" {% if selected.gallery == gallery.id %}selected{% endif %}>{{ gallery.name }} ({{ gallery.photos }})</option>
       {% endfor %}
     </select>
   </label>
@@ -34,12 +34,18 @@
     <button type="button" data-action="unpublish">Set to draft</button>
     <button type="button" data-action="delete" class="danger">Delete</button>
   </div>
-  <form class="row" id="tag-form">
-    <label class="grow">Tags, separated by commas
-      <input id="tags" data-tags="{{ tags|map(attribute='name')|list|tojson|forceescape }}" autocomplete="off">
+  <form class="row" id="gallery-form">
+    {% if galleries %}
+    <label>Gallery
+      <select id="gallery">
+        <option value="">Choose…</option>
+        {% for gallery in galleries %}<option value="{{ gallery.id }}">{{ gallery.name }}</option>{% endfor %}
+      </select>
     </label>
-    <button data-action="add" class="primary">Add tags</button>
-    <button type="button" data-action="remove">Remove tags</button>
+    <button data-action="move" class="primary">Move to gallery</button>
+    <button type="button" data-action="remove">Remove from gallery</button>
+    {% endif %}
+    <a href="{{ url_for('show_galleries') }}">{{ 'Manage galleries' if galleries else 'Create a gallery' }}</a>
   </form>
   <p id="error" class="error" role="alert"></p>
 </section>
@@ -55,7 +61,7 @@
       <a href="{{ url_for('show_photo', key=photo.key, **selected) }}">Edit</a>
     </div>
     <div class="info muted">
-      <span class="name">{{ photo_tags.get(photo.id, [])|map(attribute='name')|join(', ') or 'no tags' }}</span>
+      <span class="name">{{ photo.gallery_name or 'no gallery' }}</span>
       {% if photo.published %}<span class="live">Published</span>{% else %}<span>Draft</span>{% endif %}
     </div>
   </li>

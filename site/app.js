@@ -3,30 +3,32 @@
 const $ = (id) => document.getElementById(id);
 const grid = $("grid");
 const viewer = $("viewer");
+const listTitle = document.title;
 
 const dateFormat = new Intl.DateTimeFormat("de-CH", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
-let tags = [];
+let galleries = [];
 let photos = [];
-let tagNames = new Map();
-let selected = [];   // slugs of the active filter
-let visible = [];    // photos matching the filter
+let gallery = null;  // open gallery, or null for the list
+let visible = [];    // photos of the open gallery
 let current = null;  // photo in the full view
 
-// --- The address holds the whole state: ?tags=a,b&foto=key ---
+// --- The address holds the whole state: ?galerie=slug&foto=key ---
+
+function photosOf(entry) {
+  return photos.filter((photo) => photo.gallery === entry.slug);
+}
 
 function readAddress() {
   const query = new URLSearchParams(location.search);
-  selected = [...new Set((query.get("tags") || "").split(","))].filter((slug) => tagNames.has(slug));
-  visible = photos.filter((photo) => selected.every((slug) => photo.tags.includes(slug)));
+  gallery = galleries.find((entry) => entry.slug === query.get("galerie")) || null;
+  visible = gallery ? photosOf(gallery) : [];
   current = visible.find((photo) => photo.key === query.get("foto")) || null;
 }
 
-function address(slugs, photo) {
-  const parts = [];
-  if (slugs.length) parts.push(`tags=${slugs.join(",")}`);
-  if (photo) parts.push(`foto=${photo.key}`);
-  return parts.length ? `?${parts.join("&")}` : location.pathname;
+function address(entry, photo) {
+  if (!entry) return location.pathname;
+  return `?galerie=${entry.slug}${photo ? `&foto=${photo.key}` : ""}`;
 }
 
 function go(url, { replace = false, state = null } = {}) {
@@ -40,12 +42,21 @@ function dateText(photo) {
   return photo.date ? dateFormat.format(new Date(`${photo.date}T00:00:00Z`)) : "";
 }
 
-function tagText(photo) {
-  return photo.tags.map((slug) => tagNames.get(slug)).join(", ");
+function altText(photo) {
+  return photo.title || galleries.find((entry) => entry.slug === photo.gallery)?.name || "Foto";
 }
 
-function altText(photo) {
-  return photo.title || tagText(photo) || "Foto";
+function countText(count) {
+  return count === 1 ? "1 Foto" : `${count} Fotos`;
+}
+
+// Leaves clicks that open a new tab or window to the browser.
+function onPlainClick(link, action) {
+  link.addEventListener("click", (event) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    action();
+  });
 }
 
 function createImage(photo, sizes) {
@@ -56,67 +67,58 @@ function createImage(photo, sizes) {
   return image;
 }
 
+const TILE_SIZES = "(max-width: 740px) 100vw, (max-width: 1150px) 50vw, 33vw";
+
 function createTile(photo) {
   const link = document.createElement("a");
-  const image = createImage(photo, "(max-width: 740px) 100vw, (max-width: 1150px) 50vw, 33vw");
+  const image = createImage(photo, TILE_SIZES);
   image.loading = "lazy";
-  link.dataset.key = photo.key;
+  link.href = address(gallery, photo);
   link.append(image);
-  link.addEventListener("click", (event) => {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    go(address(selected, photo), { state: { opened: true } });
-  });
+  onPlainClick(link, () => go(address(gallery, photo), { state: { opened: true } }));
   return link;
 }
 
-const tiles = new Map();
-let shownFilter = null;
-
-function renderOverview() {
-  const filter = selected.join(",");
-  if (filter === shownFilter) return;
-  shownFilter = filter;
-
-  grid.replaceChildren(...visible.map((photo) => {
-    if (!tiles.has(photo.key)) tiles.set(photo.key, createTile(photo));
-    const tile = tiles.get(photo.key);
-    tile.href = address(selected, photo);
-    return tile;
-  }));
-
-  $("status").textContent = photos.length === 0 ? "Hier gibt es noch keine Fotos."
-    : visible.length === 0 ? "Keine Fotos mit diesen Schlagwörtern."
-    : visible.length === 1 ? "1 Foto" : `${visible.length} Fotos`;
-
-  $("filter").hidden = tags.length === 0;
-  $("reset").setAttribute("aria-pressed", selected.length === 0);
-  for (const button of $("filter").querySelectorAll("[data-slug]")) {
-    const slug = button.dataset.slug;
-    const active = selected.includes(slug);
-    const count = visible.filter((photo) => photo.tags.includes(slug)).length;
-    button.setAttribute("aria-pressed", active);
-    button.disabled = count === 0 && !active;
-    button.lastChild.textContent = count;
-  }
+function createCard(entry) {
+  const link = document.createElement("a");
+  const own = photosOf(entry);
+  const image = createImage(own[0], TILE_SIZES); // newest photo as cover
+  image.alt = "";
+  image.loading = "lazy";
+  const name = document.createElement("h2");
+  name.textContent = entry.name;
+  const count = document.createElement("p");
+  count.textContent = countText(own.length);
+  link.href = address(entry, null);
+  link.append(image, name, count);
+  onPlainClick(link, () => openPage(address(entry, null)));
+  return link;
 }
 
-function createFilter() {
-  const reset = document.createElement("button");
-  reset.type = "button";
-  reset.id = "reset";
-  reset.textContent = "Alle anzeigen";
-  reset.addEventListener("click", () => { if (selected.length) go(address([], null)); });
-  $("filter").append(reset, ...tags.map(({ slug, name }) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.dataset.slug = slug;
-    button.append(name, document.createElement("span"));
-    button.addEventListener("click", () => {
-      go(address(selected.includes(slug) ? selected.filter((other) => other !== slug) : [...selected, slug], null));
-    });
-    return button;
-  }));
+function openPage(url) {
+  go(url);
+  scrollTo(0, 0);
+  $("heading").focus({ preventScroll: true });
+}
+
+const tiles = new Map(); // of the open gallery
+let shownGallery;        // undefined until the first rendering
+
+function renderOverview() {
+  if (gallery === shownGallery) return;
+  shownGallery = gallery;
+  tiles.clear();
+  for (const photo of visible) tiles.set(photo.key, createTile(photo));
+  grid.replaceChildren(...tiles.values());
+  grid.hidden = !gallery;
+  $("galleries").hidden = Boolean(gallery);
+  $("back").hidden = !gallery;
+  $("tab").setAttribute("aria-current", gallery ? "true" : "page");
+  $("heading").textContent = gallery ? gallery.name : "Galerien";
+  document.title = gallery ? `${gallery.name} – ${listTitle}` : listTitle;
+  $("status").textContent = gallery ? countText(visible.length)
+    : galleries.length === 0 ? "Hier gibt es noch keine Galerien."
+    : galleries.length === 1 ? "1 Galerie" : `${galleries.length} Galerien`;
 }
 
 // --- Full view ---
@@ -140,7 +142,7 @@ function renderViewer() {
     $("stage").replaceChildren(image);
     $("title").textContent = current.title;
     $("description").textContent = current.description;
-    $("details").textContent = [dateText(current), tagText(current)].filter(Boolean).join(" · ");
+    $("details").textContent = dateText(current);
     const index = visible.indexOf(current);
     $("position").textContent = `${index + 1} / ${visible.length}`;
     $("previous").hidden = index === 0;
@@ -158,13 +160,13 @@ function viewerSizes(photo) {
 
 function step(offset) {
   const target = visible[visible.indexOf(current) + offset];
-  if (target) go(address(selected, target), { replace: true, state: history.state });
+  if (target) go(address(gallery, target), { replace: true, state: history.state });
 }
 
 function closeViewer() {
   if (!current) return;
   if (history.state?.opened) history.back();
-  else go(address(selected, null), { replace: true });
+  else go(address(gallery, null), { replace: true });
 }
 
 $("close").addEventListener("click", closeViewer);
@@ -202,14 +204,14 @@ async function start() {
   try {
     const response = await fetch("photos.json", { cache: "no-cache" });
     if (!response.ok) throw new Error(response.status);
-    ({ tags, photos } = await response.json());
+    ({ galleries, photos } = await response.json());
   } catch {
     $("status").textContent = "Die Fotos konnten nicht geladen werden. Bitte lade die Seite neu.";
     return;
   }
-  tags.sort((a, b) => a.name.localeCompare(b.name, "de"));
-  tagNames = new Map(tags.map((tag) => [tag.slug, tag.name]));
-  createFilter();
+  galleries.sort((a, b) => a.name.localeCompare(b.name, "de"));
+  $("galleries").replaceChildren(...galleries.map(createCard));
+  for (const id of ["back", "tab"]) onPlainClick($(id), () => { if (gallery) openPage(address(null, null)); });
   window.addEventListener("popstate", render);
   render();
 }

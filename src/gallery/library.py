@@ -38,7 +38,57 @@ class ImportResult:
 
 
 def original_path(config: Config, photo) -> Path:
-    return config.originals / f"{photo['key']}_{photo['original_name']}"
+    """Where the original belongs: the folder of its gallery, or none."""
+    name = f"{photo['key']}_{photo['original_name']}"
+    return config.originals / (photo["gallery_slug"] or "") / name
+
+
+def find_original(config: Config, photo) -> Path:
+    """Where the original is. Differs from original_path after an interrupted move."""
+    path = original_path(config, photo)
+    if path.exists():
+        return path
+    pattern = f"{photo['key']}_*"
+    for folder_pattern in (pattern, f"*/{pattern}"):
+        for other in config.originals.glob(folder_pattern):
+            return other
+    return path
+
+
+_arranging = threading.Lock()
+
+
+def arrange_originals(conn, config: Config) -> int:
+    """Make the folders in originals/ match the galleries in the database.
+
+    The database is changed first and decides. Running this again finishes
+    whatever an interruption left undone.
+    """
+    config.create_library()
+    moved = 0
+    with _arranging:
+        slugs = {gallery["slug"] for gallery in db.list_galleries(conn)}
+        for slug in slugs:
+            (config.originals / slug).mkdir(exist_ok=True)
+        for photo in db.list_photos(conn):
+            target = original_path(config, photo)
+            source = find_original(config, photo)
+            if source != target and source.exists():
+                target.parent.mkdir(exist_ok=True)
+                source.replace(target)
+                moved += 1
+        for folder in config.originals.iterdir():
+            if folder.is_dir() and folder.name not in slugs:
+                _remove_if_empty(folder)
+    return moved
+
+
+def _remove_if_empty(folder: Path) -> None:
+    content = list(folder.iterdir())
+    if all(path.name == ".DS_Store" for path in content):
+        for path in content:
+            path.unlink()
+        folder.rmdir()
 
 
 def thumb_path(config: Config, key: str) -> Path:
@@ -78,7 +128,8 @@ class _Importer:
                 "lens": metadata.lens,
                 "imported_at": datetime.now().isoformat(timespec="seconds"),
             }
-            write_atomic(original_path(self.config, row), data)
+            # Without a gallery folder; arrange_originals moves it there.
+            write_atomic(original_path(self.config, row | {"gallery_slug": None}), data)
             write_atomic(thumb_path(self.config, row["key"]), thumbnail)
             return row
         except BaseException:
@@ -87,7 +138,9 @@ class _Importer:
             raise
 
 
-def import_bytes(conn, config: Config, data: bytes, name: str) -> ImportResult:
+def import_bytes(
+    conn, config: Config, data: bytes, name: str, gallery_id: int | None = None
+) -> ImportResult:
     """Import one uploaded file."""
     result = ImportResult()
     name = Path(name.replace("\\", "/")).name
@@ -96,12 +149,15 @@ def import_bytes(conn, config: Config, data: bytes, name: str) -> ImportResult:
         return result
     config.create_library()
     importer = _Importer(config, db.known_hashes(conn))
-    _record(conn, result, name, lambda: importer.prepare(data, name))
+    _record(conn, result, name, gallery_id, lambda: importer.prepare(data, name))
+    if gallery_id is not None:
+        arrange_originals(conn, config)
     return result
 
 
 def import_folder(
-    conn, config: Config, folder: Path, progress: Progress = lambda done, total: None
+    conn, config: Config, folder: Path, progress: Progress = lambda done, total: None,
+    gallery_id: int | None = None,
 ) -> ImportResult:
     """Import all JPEGs below a folder. The source files are only read."""
     if not folder.is_dir():
@@ -127,18 +183,23 @@ def import_folder(
             for path in files
         }
         for done, job in enumerate(as_completed(jobs), 1):
-            _record(conn, result, str(jobs[job].relative_to(folder)), job.result)
+            name = str(jobs[job].relative_to(folder))
+            _record(conn, result, name, gallery_id, job.result)
             progress(done, len(files))
+    if gallery_id is not None:
+        arrange_originals(conn, config)
     return result
 
 
-def _record(conn, result: ImportResult, name: str, get_row: Callable) -> None:
+def _record(
+    conn, result: ImportResult, name: str, gallery_id: int | None, get_row: Callable
+) -> None:
     try:
         row = get_row()
         if row is None:
             result.duplicates.append(name)
         else:
-            db.insert_photo(conn, row)
+            db.insert_photo(conn, row | {"gallery_id": gallery_id})
             result.imported.append(name)
     except Exception as error:  # one bad file must not stop the import
         result.failed.append((name, str(error) or type(error).__name__))
@@ -148,7 +209,7 @@ def get_thumbnail(config: Config, photo) -> Path:
     """Path of the admin thumbnail, recreating it if it is missing."""
     path = thumb_path(config, photo["key"])
     if not path.exists():
-        image = images.open_jpeg(original_path(config, photo).read_bytes())
+        image = images.open_jpeg(find_original(config, photo).read_bytes())
         write_atomic(path, images.make_thumbnail(image))
     return path
 
@@ -159,13 +220,11 @@ def delete_photos(conn, config: Config, photo_ids) -> int:
     deleted = 0
     for photo_id in photo_ids:
         with conn:  # undone if moving the original fails
-            photo = conn.execute(
-                "SELECT * FROM photos WHERE id = ?", (photo_id,)
-            ).fetchone()
+            photo = db.get_photo_by_id(conn, photo_id)
             if photo is None:
                 continue
             conn.execute("DELETE FROM photos WHERE id = ?", (photo_id,))
-            original = original_path(config, photo)
+            original = find_original(config, photo)
             if original.exists():
                 original.replace(config.trash / original.name)
         thumb_path(config, photo["key"]).unlink(missing_ok=True)

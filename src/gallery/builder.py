@@ -9,9 +9,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import db, images
-from .config import IMAGE_RECIPE, SITE_TITLE, Config
+from .config import HOME_TEXT, IMAGE_RECIPE, SITE_TITLE, Config
 from .files import write_atomic
-from .library import WORKERS, Progress, original_path
+from .library import WORKERS, Progress, find_original
 
 GENERATED_IMAGE = re.compile(r"[0-9a-f]{12}-r\d+-\d+\.webp")
 
@@ -43,14 +43,13 @@ def build(
 ) -> BuildResult:
     result = BuildResult()
     photos = db.list_photos(conn, state="published")
-    photo_tags = db.tags_by_photo(conn)
     image_folder = config.dist / "img"
     image_folder.mkdir(parents=True, exist_ok=True)
 
     usable = set()
     progress(0, len(photos))
     with ThreadPoolExecutor(WORKERS) as pool:
-        jobs = {pool.submit(_render, config, photo): photo for photo in photos}
+        jobs = {pool.submit(_render_photo, config, photo): photo for photo in photos}
         for done, job in enumerate(as_completed(jobs), 1):
             photo = jobs[job]
             try:
@@ -62,47 +61,84 @@ def build(
 
     photos = [photo for photo in photos if photo["key"] in usable]
     result.photos = len(photos)
-    data = _export(photos, photo_tags)
+    data = _export(photos)
+    used = {
+        Path(image["src"]).name for photo in data["photos"] for image in photo["images"]
+    }
+    wallpaper = ""
+    if config.wallpaper.exists():
+        try:
+            wallpaper, names = _build_wallpaper(config)
+            used |= names
+        except Exception as error:
+            result.failed.append((config.wallpaper.name, str(error)))
     write_atomic(
         config.dist / "photos.json",
         json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode(),
     )
-    _write_static_files(config)
-    result.removed = _remove_unused(image_folder, data)
+    _write_static_files(config, wallpaper)
+    result.removed = _remove_unused(image_folder, used)
     return result
 
 
-def _render(config: Config, photo) -> bool:
+def _render_photo(config: Config, photo) -> bool:
+    return _render(
+        config, photo["key"], photo["width"], photo["height"],
+        lambda: images.to_srgb(
+            images.open_jpeg(find_original(config, photo).read_bytes())
+        ),
+    )
+
+
+def _render(config: Config, key: str, width: int, height: int, load) -> bool:
     """Create missing images of a photo. Returns whether there was work to do."""
     missing = [
         (size, path)
-        for size in images.target_sizes(photo["width"], photo["height"])
-        if not (path := config.dist / "img" / image_name(photo["key"], size)).exists()
+        for size in images.target_sizes(width, height)
+        if not (path := config.dist / "img" / image_name(key, size)).exists()
     ]
     if not missing:
         return False
-    image = images.to_srgb(images.open_jpeg(original_path(config, photo).read_bytes()))
+    image = load()
     for size, path in reversed(missing):  # largest first, each from the previous
-        exact = images.scaled(photo["width"], photo["height"], size)
-        image = images.resize(image, exact)
+        image = images.resize(image, images.scaled(width, height, size))
         write_atomic(path, images.encode_webp(image))
     return True
 
 
-def _export(photos, photo_tags) -> dict:
+def _build_wallpaper(config: Config) -> tuple[str, set[str]]:
+    """Render the home page background. Returns its HTML and the file names."""
+    data = config.wallpaper.read_bytes()
+    # The prefix gives a name of its own, unrelated to the same photo in the library.
+    key = hashlib.sha256(b"wallpaper" + data).hexdigest()[:12]
+    image = images.to_srgb(images.open_jpeg(data))
+    width, height = image.size
+    _render(config, key, width, height, lambda: image)
+    sizes = images.target_sizes(width, height)
+    names = [image_name(key, size) for size in sizes]
+    srcset = ", ".join(
+        f"img/{name} {images.scaled(width, height, size)[0]}w"
+        for name, size in zip(names, sizes)
+    )
+    # It covers the window, so the longer side decides how wide it is shown.
+    shown = f"max(100vw, {round(100 * width / height)}vh)"
+    tag = f'<img id="wallpaper" src="img/{names[-1]}" srcset="{srcset}" sizes="{shown}" alt="">'
+    return tag, set(names)
+
+
+def _export(photos) -> dict:
     """Public data. Fields are listed one by one so nothing leaks by accident."""
     used = {}
     exported = []
     for photo in photos:
-        tags = photo_tags.get(photo["id"], [])
-        used.update({tag["slug"]: tag["name"] for tag in tags})
+        used[photo["gallery_slug"]] = photo["gallery_name"]
         width, height = photo["width"], photo["height"]
         exported.append({
             "key": photo["key"],
             "title": photo["title"],
             "description": photo["description"],
             "date": photo["taken_at"][:10] if photo["taken_at"] else None,
-            "tags": [tag["slug"] for tag in tags],
+            "gallery": photo["gallery_slug"],
             "width": width,
             "height": height,
             "images": [
@@ -114,27 +150,29 @@ def _export(photos, photo_tags) -> dict:
             ],
         })
     return {
-        "tags": [{"slug": slug, "name": used[slug]} for slug in sorted(used)],
+        "galleries": [{"slug": slug, "name": used[slug]} for slug in sorted(used)],
         "photos": exported,
     }
 
 
-def _write_static_files(config: Config) -> None:
-    page = (config.site / "index.html").read_text("utf-8")
-    page = page.replace("{{SITE_TITLE}}", html.escape(SITE_TITLE))
+def _write_static_files(config: Config, wallpaper: str) -> None:
+    versions = {}
     for name in ("style.css", "app.js"):
         content = (config.site / name).read_bytes()
         write_atomic(config.dist / name, content)
         # A changing address makes browsers load the new version.
-        version = hashlib.sha256(content).hexdigest()[:8]
-        page = page.replace(f'"{name}"', f'"{name}?v={version}"')
-    write_atomic(config.dist / "index.html", page.encode())
+        versions[name] = hashlib.sha256(content).hexdigest()[:8]
+    for name in ("galerien.html", "index.html"):
+        page = (config.site / name).read_text("utf-8")
+        page = page.replace("{{WALLPAPER}}", wallpaper)
+        page = page.replace("{{SITE_TITLE}}", html.escape(SITE_TITLE))
+        page = page.replace("{{HOME_TEXT}}", html.escape(HOME_TEXT))
+        for file, version in versions.items():
+            page = page.replace(f'"{file}"', f'"{file}?v={version}"')
+        write_atomic(config.dist / name, page.encode())
 
 
-def _remove_unused(image_folder: Path, data: dict) -> int:
-    used = {
-        Path(image["src"]).name for photo in data["photos"] for image in photo["images"]
-    }
+def _remove_unused(image_folder: Path, used: set[str]) -> int:
     removed = 0
     for path in image_folder.iterdir():
         if GENERATED_IMAGE.fullmatch(path.name) and path.name not in used:
