@@ -7,9 +7,19 @@ import unicodedata
 from collections.abc import Iterable
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 3
 
-SCHEMA = """
+GALLERIES = """
+CREATE TABLE galleries (
+  id          INTEGER PRIMARY KEY,
+  name        TEXT NOT NULL,
+  name_key    TEXT NOT NULL UNIQUE,
+  slug        TEXT NOT NULL UNIQUE,
+  description TEXT NOT NULL DEFAULT ''
+);
+"""
+
+PHOTOS = """
 CREATE TABLE photos (
   id            INTEGER PRIMARY KEY,
   sha256        TEXT NOT NULL UNIQUE,
@@ -22,40 +32,66 @@ CREATE TABLE photos (
   height        INTEGER NOT NULL,
   camera        TEXT,
   lens          TEXT,
+  gallery_id    INTEGER REFERENCES galleries(id),
   published     INTEGER NOT NULL DEFAULT 0 CHECK (published IN (0, 1)),
   position      INTEGER,
-  imported_at   TEXT NOT NULL
+  imported_at   TEXT NOT NULL,
+  CHECK (published = 0 OR gallery_id IS NOT NULL)
 );
-CREATE TABLE tags (
-  id       INTEGER PRIMARY KEY,
-  name     TEXT NOT NULL,
-  name_key TEXT NOT NULL UNIQUE,
-  slug     TEXT NOT NULL UNIQUE
-);
-CREATE TABLE photo_tags (
-  photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
-  tag_id   INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
-  PRIMARY KEY (photo_id, tag_id)
-);
-CREATE INDEX photo_tags_by_tag ON photo_tags (tag_id);
+CREATE INDEX photos_by_gallery ON photos (gallery_id);
 """
 
+# A photo with several tags goes to the tag with the most photos.
+TAGS_TO_GALLERIES = f"""
+{GALLERIES}
+INSERT INTO galleries (id, name, name_key, slug) SELECT id, name, name_key, slug FROM tags;
+ALTER TABLE photos RENAME TO old_photos;
+{PHOTOS}
+INSERT INTO photos (id, sha256, key, original_name, title, description, taken_at,
+                    width, height, camera, lens, gallery_id, published, position,
+                    imported_at)
+SELECT id, sha256, key, original_name, title, description, taken_at,
+       width, height, camera, lens, chosen,
+       CASE WHEN chosen IS NULL THEN 0 ELSE published END, position, imported_at
+FROM (
+  SELECT old_photos.*, (
+    SELECT tag_id FROM photo_tags AS own WHERE own.photo_id = old_photos.id
+    ORDER BY (SELECT COUNT(*) FROM photo_tags AS other WHERE other.tag_id = own.tag_id)
+             DESC, tag_id
+    LIMIT 1
+  ) AS chosen
+  FROM old_photos
+);
+DROP TABLE photo_tags;
+DROP TABLE tags;
+DROP TABLE old_photos;
+"""
+
+SELECT_PHOTOS = (
+    "SELECT photos.*, galleries.name AS gallery_name, galleries.slug AS gallery_slug,"
+    " galleries.description AS gallery_description"
+    " FROM photos LEFT JOIN galleries ON galleries.id = photos.gallery_id"
+)
 NEWEST_FIRST = "ORDER BY taken_at IS NULL, taken_at DESC, key"
 
 STATES = {
-    "untagged": "NOT EXISTS (SELECT 1 FROM photo_tags WHERE photo_id = photos.id)",
+    "unassigned": "gallery_id IS NULL",
     "draft": "published = 0",
     "published": "published = 1",
     "undated": "taken_at IS NULL",
 }
 
 
-class TagExists(Exception):
-    """Renaming would give two tags the same name."""
+class GalleryExists(Exception):
+    """Two galleries would have the same name."""
 
-    def __init__(self, tag: sqlite3.Row):
-        super().__init__(tag["name"])
-        self.tag = tag
+    def __init__(self, gallery: sqlite3.Row):
+        super().__init__(gallery["name"])
+        self.gallery = gallery
+
+
+class NoGallery(ValueError):
+    """Only photos in a gallery can be published."""
 
 
 def connect(path: Path) -> sqlite3.Connection:
@@ -63,21 +99,70 @@ def connect(path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(path, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
-    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    version = _version(conn)
+    if version == SCHEMA_VERSION:
+        return conn
+    if version == 0:
+        conn.executescript(
+            f"BEGIN IMMEDIATE; {GALLERIES} {PHOTOS}"
+            f" PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
+        )
+        return conn
+    if version == 2:
+        _add_gallery_description(conn, path)
+        return conn
+    conn.close()
     if version > SCHEMA_VERSION:
-        conn.close()
         raise RuntimeError(f"{path} was created by a newer version of this program")
-    if version < SCHEMA_VERSION:
-        _migrate(conn, path, version)
-    return conn
+    raise RuntimeError(
+        f"{path} still uses tags. Close the admin GUI everywhere, then run once: "
+        "uv run gallery migrate"
+    )
 
 
-def _migrate(conn: sqlite3.Connection, path: Path, version: int) -> None:
-    if version > 0:
-        shutil.copy2(path, path.with_name(f"{path.name}.v{version}.bak"))
-    # Future migrations: add "if version < 2:" and so on below.
-    if version < 1:
-        conn.executescript(f"BEGIN IMMEDIATE; {SCHEMA} PRAGMA user_version = 1; COMMIT;")
+def _add_gallery_description(conn: sqlite3.Connection, path: Path) -> None:
+    """Version 2 to 3. Small and safe enough to happen by itself, after a backup."""
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if _version(conn) != 2:
+            return  # another process was faster
+        # Read through a second connection: SQLite does not copy a database
+        # through the connection that holds its write lock.
+        source = sqlite3.connect(path)
+        copy = sqlite3.connect(path.with_name(f"{path.name}.v2.bak"))
+        try:
+            source.backup(copy)
+        finally:
+            copy.close()
+            source.close()
+        conn.execute(
+            "ALTER TABLE galleries ADD COLUMN description TEXT NOT NULL DEFAULT ''"
+        )
+        conn.execute("PRAGMA user_version = 3")
+
+
+def _version(conn: sqlite3.Connection) -> int:
+    return conn.execute("PRAGMA user_version").fetchone()[0]
+
+
+def migrate(path: Path) -> Path | None:
+    """Turn tags into galleries. Returns the backup, or None if already done."""
+    if not path.exists():
+        raise FileNotFoundError(f"No database at {path}")
+    conn = sqlite3.connect(path, timeout=30, isolation_level=None)
+    try:
+        if _version(conn) != 1:
+            return None
+        backup = path.with_name(f"{path.name}.v1.bak")
+        shutil.copy2(path, backup)
+        # Foreign keys are off here, as SQLite requires for rebuilding a table.
+        conn.executescript(
+            f"BEGIN IMMEDIATE; {TAGS_TO_GALLERIES}"
+            f" PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
+        )
+        return backup
+    finally:
+        conn.close()
 
 
 # --- Photos ---------------------------------------------------------------
@@ -96,42 +181,64 @@ def insert_photo(conn, values: dict) -> int:
         ).lastrowid
 
 
-def list_photos(conn, tag_id: int | None = None, state: str | None = None):
+def list_photos(conn, gallery_id: int | None = None, state: str | None = None):
     where, params = ["1"], []
-    if tag_id is not None:
-        where.append("id IN (SELECT photo_id FROM photo_tags WHERE tag_id = ?)")
-        params.append(tag_id)
+    if gallery_id is not None:
+        where.append("gallery_id = ?")
+        params.append(gallery_id)
     if state in STATES:
         where.append(STATES[state])
     return conn.execute(
-        f"SELECT * FROM photos WHERE {' AND '.join(where)} {NEWEST_FIRST}", params
+        f"{SELECT_PHOTOS} WHERE {' AND '.join(where)} {NEWEST_FIRST}", params
     ).fetchall()
 
 
 def get_photo(conn, key: str):
-    return conn.execute("SELECT * FROM photos WHERE key = ?", (key,)).fetchone()
+    return conn.execute(f"{SELECT_PHOTOS} WHERE key = ?", (key,)).fetchone()
 
 
-def update_photo(conn, photo_id: int, *, title, description, taken_at, published, tags):
+def get_photo_by_id(conn, photo_id: int):
+    return conn.execute(f"{SELECT_PHOTOS} WHERE photos.id = ?", (photo_id,)).fetchone()
+
+
+def update_photo(
+    conn, photo_id: int, *, title, description, taken_at, published, gallery_id
+):
+    if published and gallery_id is None:
+        raise NoGallery("Choose a gallery before publishing this photo")
     with conn:
         conn.execute(
-            "UPDATE photos SET title = ?, description = ?, taken_at = ?, published = ?"
-            " WHERE id = ?",
-            (title, description, taken_at, int(published), photo_id),
+            "UPDATE photos SET title = ?, description = ?, taken_at = ?, published = ?,"
+            " gallery_id = ? WHERE id = ?",
+            (title, description, taken_at, int(published), gallery_id, photo_id),
         )
-        conn.execute("DELETE FROM photo_tags WHERE photo_id = ?", (photo_id,))
-        _link_tags(conn, [photo_id], tags)
 
 
 def set_published(conn, photo_ids: Iterable[int], published: bool) -> None:
+    """Changes all of the photos or, if one has no gallery, none of them."""
+    try:
+        with conn:
+            conn.executemany(
+                "UPDATE photos SET published = ? WHERE id = ?",
+                [(int(published), photo_id) for photo_id in photo_ids],
+            )
+    except sqlite3.IntegrityError:
+        raise NoGallery(
+            "Some selected photos have no gallery. Move them to one before publishing."
+        ) from None
+
+
+def set_gallery(conn, photo_ids: Iterable[int], gallery_id: int | None) -> None:
+    """Move photos to a gallery. Without a gallery they become drafts."""
     with conn:
         conn.executemany(
-            "UPDATE photos SET published = ? WHERE id = ?",
-            [(int(published), photo_id) for photo_id in photo_ids],
+            "UPDATE photos SET gallery_id = ?,"
+            " published = CASE WHEN ? IS NULL THEN 0 ELSE published END WHERE id = ?",
+            [(gallery_id, gallery_id, photo_id) for photo_id in photo_ids],
         )
 
 
-# --- Tags -----------------------------------------------------------------
+# --- Galleries ------------------------------------------------------------
 
 
 def clean_name(name: str) -> str:
@@ -142,109 +249,94 @@ def name_key(name: str) -> str:
     return clean_name(name).casefold()
 
 
-def split_names(text: str) -> list[str]:
-    """Split comma-separated tag names, dropping blanks and repetitions."""
-    names = {name_key(part): clean_name(part) for part in reversed(text.split(","))}
-    names.pop("", None)
-    return list(reversed(names.values()))
-
-
 def slugify(name: str) -> str:
+    """Name for addresses and for the folder in originals/."""
     text = name_key(name)
     for umlaut, plain in (("ä", "ae"), ("ö", "oe"), ("ü", "ue")):
         text = text.replace(umlaut, plain)
     text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
-    return re.sub(r"[^a-z0-9]+", "-", text).strip("-") or "tag"
+    return re.sub(r"[^a-z0-9]+", "-", text)[:80].strip("-") or "galerie"
 
 
 def _free_slug(conn, name: str, own_id: int | None = None) -> str:
     base = slug = slugify(name)
     number = 2
     while conn.execute(
-        "SELECT 1 FROM tags WHERE slug = ? AND id IS NOT ?", (slug, own_id)
+        "SELECT 1 FROM galleries WHERE slug = ? AND id IS NOT ?", (slug, own_id)
     ).fetchone():
         slug = f"{base}-{number}"
         number += 1
     return slug
 
 
-def find_tag(conn, name: str):
+def find_gallery(conn, name: str):
     return conn.execute(
-        "SELECT * FROM tags WHERE name_key = ?", (name_key(name),)
+        "SELECT * FROM galleries WHERE name_key = ?", (name_key(name),)
     ).fetchone()
 
 
-def _link_tags(conn, photo_ids: Iterable[int], names: Iterable[str]) -> None:
-    photo_ids = list(photo_ids)
-    for name in names:
-        tag = find_tag(conn, name)
-        tag_id = tag["id"] if tag else conn.execute(
-            "INSERT INTO tags (name, name_key, slug) VALUES (?, ?, ?)",
+def list_galleries(conn):
+    rows = conn.execute(
+        "SELECT galleries.*, COUNT(photos.id) AS photos,"
+        " COALESCE(SUM(photos.published), 0) AS published FROM galleries"
+        " LEFT JOIN photos ON photos.gallery_id = galleries.id GROUP BY galleries.id"
+    ).fetchall()
+    return sorted(rows, key=lambda gallery: slugify(gallery["name"]))
+
+
+def create_gallery(conn, name: str) -> int:
+    if existing := find_gallery(conn, name):
+        raise GalleryExists(existing)
+    with conn:
+        return conn.execute(
+            "INSERT INTO galleries (name, name_key, slug) VALUES (?, ?, ?)",
             (clean_name(name), name_key(name), _free_slug(conn, name)),
         ).lastrowid
-        conn.executemany(
-            "INSERT OR IGNORE INTO photo_tags (photo_id, tag_id) VALUES (?, ?)",
-            [(photo_id, tag_id) for photo_id in photo_ids],
-        )
 
 
-def add_tags(conn, photo_ids: Iterable[int], names: Iterable[str]) -> None:
-    with conn:
-        _link_tags(conn, photo_ids, names)
-
-
-def remove_tags(conn, photo_ids: Iterable[int], names: Iterable[str]) -> None:
-    photo_ids = list(photo_ids)
-    with conn:
-        for name in names:
-            if tag := find_tag(conn, name):
-                conn.executemany(
-                    "DELETE FROM photo_tags WHERE photo_id = ? AND tag_id = ?",
-                    [(photo_id, tag["id"]) for photo_id in photo_ids],
-                )
-
-
-def list_tags(conn):
-    rows = conn.execute(
-        "SELECT tags.*, COUNT(photo_tags.photo_id) AS photos FROM tags"
-        " LEFT JOIN photo_tags ON photo_tags.tag_id = tags.id GROUP BY tags.id"
-    ).fetchall()
-    return sorted(rows, key=lambda tag: slugify(tag["name"]))
-
-
-def tags_by_photo(conn) -> dict[int, list[sqlite3.Row]]:
-    result: dict[int, list[sqlite3.Row]] = {}
-    for row in conn.execute(
-        "SELECT photo_tags.photo_id, tags.* FROM photo_tags"
-        " JOIN tags ON tags.id = photo_tags.tag_id ORDER BY tags.slug"
-    ):
-        result.setdefault(row["photo_id"], []).append(row)
-    return result
-
-
-def rename_tag(conn, tag_id: int, name: str) -> None:
-    existing = find_tag(conn, name)
-    if existing and existing["id"] != tag_id:
-        raise TagExists(existing)
+def rename_gallery(conn, gallery_id: int, name: str) -> None:
+    existing = find_gallery(conn, name)
+    if existing and existing["id"] != gallery_id:
+        raise GalleryExists(existing)
     with conn:
         conn.execute(
-            "UPDATE tags SET name = ?, name_key = ?, slug = ? WHERE id = ?",
-            (clean_name(name), name_key(name), _free_slug(conn, name, tag_id), tag_id),
+            "UPDATE galleries SET name = ?, name_key = ?, slug = ? WHERE id = ?",
+            (clean_name(name), name_key(name), _free_slug(conn, name, gallery_id),
+             gallery_id),
         )
 
 
-def merge_tags(conn, source_id: int, target_id: int) -> None:
+def describe_gallery(conn, gallery_id: int, description: str) -> None:
+    with conn:
+        conn.execute(
+            "UPDATE galleries SET description = ? WHERE id = ?",
+            (description, gallery_id),
+        )
+
+
+def merge_galleries(conn, source_id: int, target_id: int) -> None:
+    """The target keeps its description, or gets that of the source if empty."""
     if source_id == target_id:
         return
     with conn:
         conn.execute(
-            "INSERT OR IGNORE INTO photo_tags (photo_id, tag_id)"
-            " SELECT photo_id, ? FROM photo_tags WHERE tag_id = ?",
+            "UPDATE photos SET gallery_id = ? WHERE gallery_id = ?",
             (target_id, source_id),
         )
-        conn.execute("DELETE FROM tags WHERE id = ?", (source_id,))
+        conn.execute(
+            "UPDATE galleries SET description = COALESCE("
+            "(SELECT description FROM galleries WHERE id = ?), '')"
+            " WHERE id = ? AND description = ''",
+            (source_id, target_id),
+        )
+        conn.execute("DELETE FROM galleries WHERE id = ?", (source_id,))
 
 
-def delete_tag(conn, tag_id: int) -> None:
+def delete_gallery(conn, gallery_id: int) -> None:
+    """The photos stay, as drafts without a gallery."""
     with conn:
-        conn.execute("DELETE FROM tags WHERE id = ?", (tag_id,))
+        conn.execute(
+            "UPDATE photos SET gallery_id = NULL, published = 0 WHERE gallery_id = ?",
+            (gallery_id,),
+        )
+        conn.execute("DELETE FROM galleries WHERE id = ?", (gallery_id,))

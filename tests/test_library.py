@@ -65,15 +65,28 @@ def test_delete_keeps_original_in_trash(conn, config):
     data = jpeg()
     library.import_bytes(conn, config, data, "a.jpg")
     photo = db.list_photos(conn)[0]
-    db.add_tags(conn, [photo["id"]], ["Berg"])
+    db.set_gallery(conn, [photo["id"]], db.create_gallery(conn, "Berg"))
+    library.arrange_originals(conn, config)
 
     assert library.delete_photos(conn, config, [photo["id"], 999]) == 1
 
     assert db.list_photos(conn) == []
-    assert db.list_tags(conn)[0]["photos"] == 0
+    assert db.list_galleries(conn)[0]["photos"] == 0
     assert [p.read_bytes() for p in config.trash.iterdir()] == [data]
-    assert not list(config.originals.iterdir()) and not list(config.thumbs.iterdir())
+    assert not list(config.originals.rglob("*.jpg"))
+    assert not list(config.thumbs.iterdir())
     assert library.import_bytes(conn, config, data, "a.jpg").imported == ["a.jpg"]
+
+
+def test_import_into_a_gallery(conn, config, source):
+    berg = db.create_gallery(conn, "Berg")
+    (source / "a.jpg").write_bytes(jpeg(color="red"))
+    library.import_folder(conn, config, source, gallery_id=berg)
+    library.import_bytes(conn, config, jpeg(color="blue"), "b.jpg", berg)
+    assert [(p["gallery_id"], p["published"]) for p in db.list_photos(conn)] == [
+        (berg, 0), (berg, 0)
+    ]
+    assert len(list((config.originals / "berg").iterdir())) == 2
 
 
 def test_missing_thumbnail_is_recreated(conn, config):

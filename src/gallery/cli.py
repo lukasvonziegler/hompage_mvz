@@ -37,8 +37,25 @@ def run_build(config: Config, args) -> int:
 def run_admin(config: Config, args) -> int:
     from .admin import create_app
 
+    # Stops early if a migration is needed, and finishes interrupted moves.
+    conn = db.connect(config.database)
+    library.arrange_originals(conn, config)
+    conn.close()
     print(f"Admin: http://127.0.0.1:{args.port}   (stop with Ctrl+C)")
     create_app(config).run(host="127.0.0.1", port=args.port, threaded=True)
+    return 0
+
+
+def run_migrate(config: Config, args) -> int:
+    backup = db.migrate(config.database)
+    print(f"Backup: {backup}" if backup else "The database is already up to date.")
+    conn = db.connect(config.database)
+    moved = library.arrange_originals(conn, config)
+    for gallery in db.list_galleries(conn):
+        print(f"  {gallery['name']}: {gallery['photos']} photos, "
+              f"{gallery['published']} published")
+    print(f"  No gallery: {len(db.list_photos(conn, state='unassigned'))} photos")
+    print(f"{moved} originals moved into gallery folders")
     return 0
 
 
@@ -67,6 +84,9 @@ def main() -> int:
 
     command = commands.add_parser("build", help="generate the website in dist/")
     command.set_defaults(run=run_build)
+
+    command = commands.add_parser("migrate", help="turn tags into galleries, once")
+    command.set_defaults(run=run_migrate)
 
     command = commands.add_parser("preview", help="show the generated website")
     command.add_argument("--port", type=int, default=PREVIEW_PORT)

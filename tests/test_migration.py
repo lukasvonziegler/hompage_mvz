@@ -1,0 +1,126 @@
+"""From tags (version 1) to galleries (2) and their descriptions (3)."""
+
+import sqlite3
+
+import pytest
+
+from gallery import cli, db, library
+
+VERSION_1 = """
+CREATE TABLE photos (
+  id INTEGER PRIMARY KEY, sha256 TEXT NOT NULL UNIQUE, key TEXT NOT NULL UNIQUE,
+  original_name TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '', taken_at TEXT, width INTEGER NOT NULL,
+  height INTEGER NOT NULL, camera TEXT, lens TEXT,
+  published INTEGER NOT NULL DEFAULT 0 CHECK (published IN (0, 1)),
+  position INTEGER, imported_at TEXT NOT NULL
+);
+CREATE TABLE tags (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE,
+  slug TEXT NOT NULL UNIQUE
+);
+CREATE TABLE photo_tags (
+  photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+  tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+  PRIMARY KEY (photo_id, tag_id)
+);
+CREATE INDEX photo_tags_by_tag ON photo_tags (tag_id);
+INSERT INTO tags VALUES (1, 'Berg', 'berg', 'berg'), (2, 'Reise 2', 'reise 2', 'reise-2');
+PRAGMA user_version = 1;
+"""
+
+
+@pytest.fixture
+def old(config):
+    """Photos: 1 Berg, 2 both, 3 and 4 Reise 2 (4 is a draft), 5 no tag."""
+    config.create_library()
+    raw = sqlite3.connect(config.database)
+    raw.executescript(VERSION_1)
+    for number in range(1, 6):
+        raw.execute(
+            "INSERT INTO photos VALUES (?, ?, ?, ?, 'T', 'D', '2020-01-01T10:00:00',"
+            " 30, 20, 'Cam', 'Lens', ?, NULL, '2021')",
+            (number, f"hash{number}", f"key{number}", f"{number}.jpg", number != 4),
+        )
+        (config.originals / f"key{number}_{number}.jpg").write_text(str(number))
+    raw.executemany(
+        "INSERT INTO photo_tags VALUES (?, ?)", [(1, 1), (2, 1), (2, 2), (3, 2), (4, 2)]
+    )
+    raw.commit()
+    raw.close()
+
+
+def test_other_commands_wait_for_the_migration(old, config):
+    before = config.database.read_bytes()
+    with pytest.raises(RuntimeError, match="gallery migrate"):
+        db.connect(config.database)
+    assert config.database.read_bytes() == before
+
+
+def test_migration(old, config, capsys):
+    before = config.database.read_bytes()
+    assert cli.run_migrate(config, None) == 0
+    assert "Reise 2: 3 photos, 2 published" in capsys.readouterr().out
+
+    conn = db.connect(config.database)
+    photos = sorted(db.list_photos(conn), key=lambda photo: photo["id"])
+    assert [(p["gallery_name"], p["published"]) for p in photos] == [
+        ("Berg", 1), ("Reise 2", 1), ("Reise 2", 1), ("Reise 2", 0), (None, 0)
+    ]
+    assert {(p["title"], p["description"], p["camera"], p["lens"]) for p in photos} == {
+        ("T", "D", "Cam", "Lens")
+    }
+    for photo in photos:
+        path = library.original_path(config, photo)
+        assert path.read_text() == str(photo["id"])
+    assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    conn.close()
+
+    backup = config.library / "gallery.db.v1.bak"
+    assert backup.read_bytes() == before
+    assert cli.run_migrate(config, None) == 0  # harmless when repeated
+    assert backup.read_bytes() == before
+
+
+def test_failed_migration_changes_nothing(old, config, monkeypatch):
+    monkeypatch.setattr(db, "TAGS_TO_GALLERIES", db.TAGS_TO_GALLERIES + "broken;")
+    with pytest.raises(sqlite3.OperationalError):
+        db.migrate(config.database)
+    raw = sqlite3.connect(config.database)
+    assert raw.execute("PRAGMA user_version").fetchone()[0] == 1
+    assert raw.execute("SELECT COUNT(*) FROM photo_tags").fetchone()[0] == 5
+    raw.close()
+
+
+def test_migration_needs_a_database(config):
+    with pytest.raises(FileNotFoundError):
+        db.migrate(config.database)
+    assert not config.database.exists()
+
+
+def test_description_column_is_added_with_a_backup(config):
+    config.library.mkdir()
+    raw = sqlite3.connect(config.database)
+    raw.executescript(
+        db.GALLERIES.replace(",\n  description TEXT NOT NULL DEFAULT ''", "") + db.PHOTOS
+        + "INSERT INTO galleries VALUES (1, 'Berg', 'berg', 'berg');"
+        "INSERT INTO photos (sha256, key, original_name, width, height, gallery_id,"
+        " published, imported_at) VALUES ('h', 'k', 'a.jpg', 3, 2, 1, 1, '2021');"
+        "PRAGMA user_version = 2;"
+    )
+    raw.close()
+
+    conn = db.connect(config.database)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+    gallery = db.list_galleries(conn)[0]
+    assert (gallery["name"], gallery["description"], gallery["published"]) == ("Berg", "", 1)
+    conn.close()
+
+    backup = sqlite3.connect(config.library / "gallery.db.v2.bak")
+    assert backup.execute("PRAGMA user_version").fetchone()[0] == 2
+    assert backup.execute("SELECT * FROM galleries").fetchall() == [
+        (1, "Berg", "berg", "berg")
+    ]
+    assert backup.execute("SELECT COUNT(*) FROM photos").fetchone()[0] == 1
+    backup.close()

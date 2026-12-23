@@ -3,7 +3,13 @@
 {% block head %}<script src="{{ url_for('static', filename='import.js') }}" defer></script>{% endblock %}
 {% block main %}
 <p>Photos are copied into the library as drafts. The source files stay unchanged, and photos already in the library are skipped.</p>
-<section class="panel">
+<label>Import into
+  <select id="gallery">
+    <option value="">No gallery</option>
+    {% for gallery in galleries %}<option value="{{ gallery.id }}">{{ gallery.name }}</option>{% endfor %}
+  </select>
+</label>
+<section class="panel first">
   <h2>From a folder</h2>
   <form id="folder-form" class="row">
     <label class="grow">Folder path, including its subfolders

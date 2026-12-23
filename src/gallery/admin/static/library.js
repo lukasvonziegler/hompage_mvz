@@ -14,7 +14,7 @@ if (grid) {
   const tiles = [...grid.querySelectorAll(".tile")];
   const actions = document.querySelectorAll("[data-action]");
   const error = document.getElementById("error");
-  const tagInput = document.getElementById("tags");
+  const gallery = document.getElementById("gallery");
   let anchor = null;
 
   const isSelected = (tile) => tile.getAttribute("aria-pressed") === "true";
@@ -52,11 +52,11 @@ if (grid) {
   async function run(action) {
     const ids = tiles.filter(isSelected).map((tile) => Number(tile.dataset.id));
     if (!ids.length) return;
-    if (action === "delete" && !confirm(`Delete ${ids.length} photo(s)? The originals go to library/trash, but titles and tags are lost.`)) return;
+    if (action === "delete" && !confirm(`Delete ${ids.length} photo(s)? The originals go to library/trash, but titles and descriptions are lost.`)) return;
     error.textContent = "";
     for (const button of actions) button.disabled = true;
     try {
-      await post("/photos/bulk", { ids, action, tags: tagInput.value });
+      await post("/photos/bulk", { ids, action, gallery: gallery?.value });
     } catch (problem) {
       error.textContent = problem.message;
       update();
@@ -71,9 +71,9 @@ if (grid) {
     if (button.type === "submit") continue;
     button.addEventListener("click", () => run(button.dataset.action));
   }
-  document.getElementById("tag-form").addEventListener("submit", (event) => {
+  document.getElementById("gallery-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    run("add");
+    run("move");
   });
 
   const remembered = new Set(JSON.parse(sessionStorage.getItem(STORAGE) || "[]"));

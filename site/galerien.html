@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:">
+  <meta name="theme-color" content="#000000">
+  <title>Galerien – {{SITE_TITLE}}</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="index.html">{{SITE_TITLE}}</a>
+    <nav aria-label="Hauptnavigation">
+      <a href="index.html">Home</a>
+      <a id="tab" href="galerien.html" aria-current="page">Galerien</a>
+    </nav>
+  </header>
+  <main>
+    <div class="intro">
+      <h1 id="heading" tabindex="-1">Galerien</h1>
+      <div class="note">
+        <p id="lead" hidden></p>
+        <p id="status" role="status">Galerien werden geladen …</p>
+        <a id="back" href="galerien.html" hidden>← Alle Galerien</a>
+      </div>
+    </div>
+    <div id="galleries" class="grid"></div>
+    <div id="grid" class="grid" hidden></div>
+  </main>
+  <noscript><p class="message">Bitte aktiviere JavaScript, um die Fotos zu sehen.</p></noscript>
+
+  <dialog id="viewer" aria-label="Foto">
+    <div id="stage"></div>
+    <div id="caption">
+      <div>
+        <h2 id="title"></h2>
+        <p id="description"></p>
+        <p id="details"></p>
+      </div>
+    </div>
+    <button id="close" type="button" aria-label="Schliessen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
+    <p id="position"></p>
+    <button id="previous" type="button" aria-label="Vorheriges Foto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg></button>
+    <button id="next" type="button" aria-label="Nächstes Foto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4l8 8-8 8"/></svg></button>
+  </dialog>
+</body>
+</html>

@@ -3,33 +3,36 @@
 const $ = (id) => document.getElementById(id);
 const grid = $("grid");
 const viewer = $("viewer");
+const listTitle = document.title;
 
 const dateFormat = new Intl.DateTimeFormat("de-CH", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
-let tags = [];
+let galleries = [];
 let photos = [];
-let tagNames = new Map();
-let selected = [];   // slugs of the active filter
-let visible = [];    // photos matching the filter
+let gallery = null;  // open gallery, or null for the list
+let visible = [];    // photos of the open gallery
 let current = null;  // photo in the full view
 
-// --- The address holds the whole state: ?tags=a,b&foto=key ---
+// --- The address holds the whole state: ?galerie=slug&foto=key ---
+
+function photosOf(entry) {
+  return photos.filter((photo) => photo.gallery === entry.slug);
+}
 
 function readAddress() {
   const query = new URLSearchParams(location.search);
-  selected = [...new Set((query.get("tags") || "").split(","))].filter((slug) => tagNames.has(slug));
-  visible = photos.filter((photo) => selected.every((slug) => photo.tags.includes(slug)));
+  gallery = galleries.find((entry) => entry.slug === query.get("galerie")) || null;
+  visible = gallery ? photosOf(gallery) : [];
   current = visible.find((photo) => photo.key === query.get("foto")) || null;
 }
 
-function address(slugs, photo) {
-  const parts = [];
-  if (slugs.length) parts.push(`tags=${slugs.join(",")}`);
-  if (photo) parts.push(`foto=${photo.key}`);
-  return parts.length ? `?${parts.join("&")}` : location.pathname;
+function address(entry, photo) {
+  if (!entry) return location.pathname;
+  return `?galerie=${entry.slug}${photo ? `&foto=${photo.key}` : ""}`;
 }
 
 function go(url, { replace = false, state = null } = {}) {
+  closeInfo();
   history[replace ? "replaceState" : "pushState"](state, "", url);
   render();
 }
@@ -40,12 +43,79 @@ function dateText(photo) {
   return photo.date ? dateFormat.format(new Date(`${photo.date}T00:00:00Z`)) : "";
 }
 
-function tagText(photo) {
-  return photo.tags.map((slug) => tagNames.get(slug)).join(", ");
+function altText(photo) {
+  return photo.title || galleries.find((entry) => entry.slug === photo.gallery)?.name || "Foto";
 }
 
-function altText(photo) {
-  return photo.title || tagText(photo) || "Foto";
+// --- Info button on a thumbnail: opens by mouse-over, tap or keyboard ---
+
+let openInfo = null;
+
+function closeInfo() {
+  if (!openInfo) return;
+  openInfo.classList.remove("open");
+  openInfo.firstChild.setAttribute("aria-expanded", "false");
+  openInfo = null;
+}
+
+function showInfo(info) {
+  if (openInfo === info) return;
+  closeInfo();
+  openInfo = info;
+  info.classList.add("open");
+  info.firstChild.setAttribute("aria-expanded", "true");
+}
+
+// Lines are pairs of class name and text; empty ones are left out.
+function addInfo(tile, subject, lines) {
+  const filled = lines.filter(([, text]) => text);
+  if (!filled.length) return;
+  const info = document.createElement("div");
+  info.className = "info";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "i";
+  button.setAttribute("aria-label", `Informationen zu ${subject}`);
+  button.setAttribute("aria-expanded", "false");
+  const panel = document.createElement("div");
+  panel.className = "panel";
+  panel.append(...filled.map(([name, text]) => {
+    const line = document.createElement("p");
+    line.className = name;
+    line.textContent = text;
+    return line;
+  }));
+  info.append(button, panel);
+
+  let pointer = "";
+  info.addEventListener("pointerenter", (event) => { if (event.pointerType === "mouse") showInfo(info); });
+  info.addEventListener("pointerleave", (event) => { if (event.pointerType === "mouse" && openInfo === info) closeInfo(); });
+  button.addEventListener("pointerdown", (event) => { pointer = event.pointerType; });
+  button.addEventListener("click", (event) => {
+    // The mouse has opened it already; a tap or the keyboard (detail 0) toggles.
+    if (openInfo === info && (event.detail === 0 || pointer !== "mouse")) closeInfo();
+    else showInfo(info);
+  });
+  info.addEventListener("focusout", (event) => {
+    if (openInfo === info && event.relatedTarget && !info.contains(event.relatedTarget)) closeInfo();
+  });
+  tile.append(info);
+}
+
+document.addEventListener("pointerdown", (event) => { if (openInfo && !openInfo.contains(event.target)) closeInfo(); });
+document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeInfo(); });
+
+function countText(count) {
+  return count === 1 ? "1 Foto" : `${count} Fotos`;
+}
+
+// Leaves clicks that open a new tab or window to the browser.
+function onPlainClick(link, action) {
+  link.addEventListener("click", (event) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    action();
+  });
 }
 
 function createImage(photo, sizes) {
@@ -56,67 +126,89 @@ function createImage(photo, sizes) {
   return image;
 }
 
-function createTile(photo) {
-  const link = document.createElement("a");
-  const image = createImage(photo, "(max-width: 740px) 100vw, (max-width: 1150px) 50vw, 33vw");
+// A thumbnail appears softly once it has loaded.
+function createThumbnail(photo, { large, fullOnPhone }) {
+  const image = createImage(photo, `(max-width: 45rem) ${fullOnPhone ? 90 : 45}vw, ${large ? 60 : 30}vw`);
   image.loading = "lazy";
-  link.dataset.key = photo.key;
-  link.append(image);
-  link.addEventListener("click", (event) => {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    go(address(selected, photo), { state: { opened: true } });
-  });
-  return link;
+  image.classList.add("loading");
+  image.classList.toggle("upright", photo.width < photo.height);
+  for (const type of ["load", "error"]) image.addEventListener(type, () => image.classList.remove("loading"));
+  return image;
 }
 
-const tiles = new Map();
-let shownFilter = null;
+// The style sheet decides which places in the layout are large; this only
+// tells the browser which image file to load for them.
+function createTile(photo, index) {
+  const tile = document.createElement("div");
+  tile.className = "tile";
+  const link = document.createElement("a");
+  const image = createThumbnail(photo, {
+    large: index % 12 === 0 || index % 12 === 7,
+    fullOnPhone: index % 3 === 0 || (index % 3 === 1 && index === visible.length - 1),
+  });
+  link.href = address(gallery, photo);
+  link.append(image);
+  onPlainClick(link, () => go(address(gallery, photo), { state: { opened: true } }));
+  tile.append(link);
+  addInfo(tile, altText(photo), [
+    ["title", photo.title],
+    ["text", photo.description],
+    ["detail", dateText(photo)],
+    ["detail", photo.camera && `Kamera: ${photo.camera}`],
+    ["detail", photo.lens && `Objektiv: ${photo.lens}`],
+  ]);
+  return tile;
+}
+
+function createCard(entry, index) {
+  const tile = document.createElement("div");
+  tile.className = "tile";
+  const link = document.createElement("a");
+  const own = photosOf(entry);
+  // Newest photo as cover.
+  const image = createThumbnail(own[0], {
+    large: index % 4 === 0 || index % 4 === 3 || (index % 4 === 2 && index === galleries.length - 1),
+    fullOnPhone: true,
+  });
+  image.alt = "";
+  const name = document.createElement("h2");
+  name.textContent = entry.name;
+  const count = document.createElement("p");
+  count.textContent = countText(own.length);
+  link.href = address(entry, null);
+  link.append(image, name, count);
+  onPlainClick(link, () => openPage(address(entry, null)));
+  tile.append(link);
+  addInfo(tile, entry.name, [["text", entry.description]]);
+  return tile;
+}
+
+function openPage(url) {
+  go(url);
+  scrollTo(0, 0);
+  $("heading").focus({ preventScroll: true });
+}
+
+const tiles = new Map(); // of the open gallery
+let shownGallery;        // undefined until the first rendering
 
 function renderOverview() {
-  const filter = selected.join(",");
-  if (filter === shownFilter) return;
-  shownFilter = filter;
-
-  grid.replaceChildren(...visible.map((photo) => {
-    if (!tiles.has(photo.key)) tiles.set(photo.key, createTile(photo));
-    const tile = tiles.get(photo.key);
-    tile.href = address(selected, photo);
-    return tile;
-  }));
-
-  $("status").textContent = photos.length === 0 ? "Hier gibt es noch keine Fotos."
-    : visible.length === 0 ? "Keine Fotos mit diesen Schlagwörtern."
-    : visible.length === 1 ? "1 Foto" : `${visible.length} Fotos`;
-
-  $("filter").hidden = tags.length === 0;
-  $("reset").setAttribute("aria-pressed", selected.length === 0);
-  for (const button of $("filter").querySelectorAll("[data-slug]")) {
-    const slug = button.dataset.slug;
-    const active = selected.includes(slug);
-    const count = visible.filter((photo) => photo.tags.includes(slug)).length;
-    button.setAttribute("aria-pressed", active);
-    button.disabled = count === 0 && !active;
-    button.lastChild.textContent = count;
-  }
-}
-
-function createFilter() {
-  const reset = document.createElement("button");
-  reset.type = "button";
-  reset.id = "reset";
-  reset.textContent = "Alle anzeigen";
-  reset.addEventListener("click", () => { if (selected.length) go(address([], null)); });
-  $("filter").append(reset, ...tags.map(({ slug, name }) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.dataset.slug = slug;
-    button.append(name, document.createElement("span"));
-    button.addEventListener("click", () => {
-      go(address(selected.includes(slug) ? selected.filter((other) => other !== slug) : [...selected, slug], null));
-    });
-    return button;
-  }));
+  if (gallery === shownGallery) return;
+  shownGallery = gallery;
+  tiles.clear();
+  visible.forEach((photo, index) => tiles.set(photo.key, createTile(photo, index)));
+  grid.replaceChildren(...tiles.values());
+  grid.hidden = !gallery;
+  $("galleries").hidden = Boolean(gallery);
+  $("back").hidden = !gallery;
+  $("tab").setAttribute("aria-current", gallery ? "true" : "page");
+  $("heading").textContent = gallery ? gallery.name : "Galerien";
+  $("lead").textContent = gallery ? gallery.description : "";
+  $("lead").hidden = !gallery?.description;
+  document.title = gallery ? `${gallery.name} – ${listTitle}` : listTitle;
+  $("status").textContent = gallery ? countText(visible.length)
+    : galleries.length === 0 ? "Hier gibt es noch keine Galerien."
+    : galleries.length === 1 ? "1 Galerie" : `${galleries.length} Galerien`;
 }
 
 // --- Full view ---
@@ -129,7 +221,7 @@ function renderViewer() {
     shownPhoto = null;
     if (viewer.open) viewer.close();
     $("stage").replaceChildren();
-    if (last) tiles.get(last.key)?.focus({ preventScroll: false });
+    if (last) tiles.get(last.key)?.querySelector("a").focus({ preventScroll: false });
     return;
   }
   if (current !== shownPhoto) {
@@ -137,10 +229,14 @@ function renderViewer() {
     const image = createImage(current, viewerSizes(current));
     // The small version fills the space until the large one has loaded.
     image.style.backgroundImage = `url("${current.images[0].src}")`;
-    $("stage").replaceChildren(image);
+    showOnStage(image);
     $("title").textContent = current.title;
     $("description").textContent = current.description;
-    $("details").textContent = [dateText(current), tagText(current)].filter(Boolean).join(" · ");
+    $("details").replaceChildren(...[dateText(current), current.camera, current.lens].filter(Boolean).map((text) => {
+      const part = document.createElement("span");
+      part.textContent = text;
+      return part;
+    }));
     const index = visible.indexOf(current);
     $("position").textContent = `${index + 1} / ${visible.length}`;
     $("previous").hidden = index === 0;
@@ -152,19 +248,32 @@ function renderViewer() {
   if (!viewer.open) viewer.showModal();
 }
 
+// The previous picture fades out while the new one fades in.
+function showOnStage(image) {
+  const last = $("stage").lastElementChild;
+  // Moving it in the document would stop the transition, so it stays in place.
+  while ($("stage").childElementCount > 1) $("stage").firstElementChild.remove();
+  $("stage").append(image);
+  if (!last) return;
+  last.alt = "";
+  last.classList.add("leaving");
+  setTimeout(() => last.remove(), 600);
+}
+
 function viewerSizes(photo) {
-  return `min(100vw, ${Math.round(100 * photo.width / photo.height)}vh)`;
+  const byHeight = `${Math.round(100 * photo.width / photo.height)}vh`;
+  return `(min-width: 40rem) and (min-aspect-ratio: 5/4) min(80vw, ${byHeight}), min(100vw, ${byHeight})`;
 }
 
 function step(offset) {
   const target = visible[visible.indexOf(current) + offset];
-  if (target) go(address(selected, target), { replace: true, state: history.state });
+  if (target) go(address(gallery, target), { replace: true, state: history.state });
 }
 
 function closeViewer() {
   if (!current) return;
   if (history.state?.opened) history.back();
-  else go(address(selected, null), { replace: true });
+  else go(address(gallery, null), { replace: true });
 }
 
 $("close").addEventListener("click", closeViewer);
@@ -202,14 +311,14 @@ async function start() {
   try {
     const response = await fetch("photos.json", { cache: "no-cache" });
     if (!response.ok) throw new Error(response.status);
-    ({ tags, photos } = await response.json());
+    ({ galleries, photos } = await response.json());
   } catch {
     $("status").textContent = "Die Fotos konnten nicht geladen werden. Bitte lade die Seite neu.";
     return;
   }
-  tags.sort((a, b) => a.name.localeCompare(b.name, "de"));
-  tagNames = new Map(tags.map((tag) => [tag.slug, tag.name]));
-  createFilter();
+  galleries.sort((a, b) => a.name.localeCompare(b.name, "de"));
+  $("galleries").replaceChildren(...galleries.map(createCard));
+  for (const id of ["back", "tab"]) onPlainClick($(id), () => { if (gallery) openPage(address(null, null)); });
   window.addEventListener("popstate", render);
   render();
 }

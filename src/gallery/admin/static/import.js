@@ -2,6 +2,7 @@
 
 const folderForm = document.getElementById("folder-form");
 const folderError = document.getElementById("folder-error");
+const gallery = document.getElementById("gallery");
 const drop = document.getElementById("drop");
 const files = document.getElementById("files");
 const uploadStatus = document.getElementById("upload-status");
@@ -11,7 +12,9 @@ folderForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   folderError.textContent = "";
   try {
-    await post("/import/folder", new FormData(folderForm));
+    const body = new FormData(folderForm);
+    body.append("gallery", gallery.value);
+    await post("/import/folder", body);
     await followJob();
   } catch (error) {
     folderError.textContent = error.message;
@@ -20,13 +23,14 @@ folderForm.addEventListener("submit", async (event) => {
 
 let queue = Promise.resolve();
 
-async function upload(list) {
+async function upload(list, target) {
   const counts = { imported: 0, duplicate: 0, skipped: 0, failed: 0 };
   uploadErrors.replaceChildren();
   for (const [index, file] of list.entries()) {
     uploadStatus.textContent = `Importing ${index + 1} of ${list.length}…`;
     const body = new FormData();
     body.append("file", file);
+    body.append("gallery", target);
     let result;
     try {
       result = await post("/import/file", body);
@@ -44,7 +48,8 @@ async function upload(list) {
 }
 
 function enqueue(list) {
-  if (list.length) queue = queue.then(() => upload([...list]));
+  const target = gallery.value; // as chosen now, even if the upload has to wait
+  if (list.length) queue = queue.then(() => upload([...list], target));
 }
 
 files.addEventListener("change", () => { enqueue([...files.files]); files.value = ""; });

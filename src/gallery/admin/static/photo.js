@@ -1,7 +1,17 @@
 "use strict";
 
 const form = document.getElementById("photo-form");
+const gallery = document.getElementById("gallery");
+const published = document.getElementById("published");
 let changed = false;
+
+function checkGallery() {
+  published.disabled = !gallery.value;
+  if (!gallery.value) published.checked = false;
+  document.getElementById("needs-gallery").hidden = Boolean(gallery.value);
+}
+gallery.addEventListener("change", checkGallery);
+checkGallery();
 
 form.addEventListener("input", () => { changed = true; });
 form.addEventListener("submit", () => { changed = false; });

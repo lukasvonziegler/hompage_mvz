@@ -1,7 +1,7 @@
 # Photo gallery
 
-Local photo manager (Flask + SQLite) that builds a static, tag-filterable
-website. Read `design.md` before making changes. If a decision changes, update
+Local photo manager (Flask + SQLite) that builds a static website of
+galleries. Read `design.md` before making changes. If a decision changes, update
 `design.md` in the same commit.
 
 ## Commands
@@ -12,6 +12,7 @@ uv run pytest
 uv run gallery import <folder>
 uv run gallery admin       # 127.0.0.1:5050
 uv run gallery build       # writes dist/
+uv run gallery migrate     # once: tags to galleries, asks nothing, so ask first
 uv run gallery preview     # 127.0.0.1:8000
 ```
 
@@ -38,8 +39,8 @@ them for manual testing instead of the real library.
 ## Never publish by accident
 
 - Drafts must not reach `dist/`, neither as data nor as images.
-- Exported fields are listed explicitly. Camera, lens, original file name and
-  time of day stay local.
+- Exported fields are listed explicitly. Original file name and time of day
+  stay local.
 - Public images carry no metadata.
 - Insert user text with `textContent`, never `innerHTML`.
 

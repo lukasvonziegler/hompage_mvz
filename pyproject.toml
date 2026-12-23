@@ -1,7 +1,7 @@
 [project]
 name = "gallery"
 version = "0.1.0"
-description = "Local photo manager that builds a static, tag-filterable website"
+description = "Local photo manager that builds a static website of galleries"
 requires-python = ">=3.12"
 dependencies = ["flask>=3.1", "pillow>=11.3"]
 

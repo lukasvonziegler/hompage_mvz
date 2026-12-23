@@ -4,7 +4,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-SITE_TITLE = "Fotografie"
+SITE_TITLE = "Martin von Ziegler"
+HOME_TEXT = "Memories of a beautiful world"
 
 # Longest edge of the public images, in pixels.
 IMAGE_SIZES = (400, 800, 1600, 2400)
@@ -38,6 +39,11 @@ class Config:
     @property
     def database(self) -> Path:
         return self.library / "gallery.db"
+
+    @property
+    def wallpaper(self) -> Path:
+        """Background of the home page. Optional; replace the file to change it."""
+        return self.library / "wallpaper.jpg"
 
     @property
     def originals(self) -> Path:
