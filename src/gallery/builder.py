@@ -131,13 +131,19 @@ def _export(photos) -> dict:
     used = {}
     exported = []
     for photo in photos:
-        used[photo["gallery_slug"]] = photo["gallery_name"]
+        used[photo["gallery_slug"]] = {
+            "slug": photo["gallery_slug"],
+            "name": photo["gallery_name"],
+            "description": photo["gallery_description"],
+        }
         width, height = photo["width"], photo["height"]
         exported.append({
             "key": photo["key"],
             "title": photo["title"],
             "description": photo["description"],
             "date": photo["taken_at"][:10] if photo["taken_at"] else None,
+            "camera": photo["camera"],
+            "lens": photo["lens"],
             "gallery": photo["gallery_slug"],
             "width": width,
             "height": height,
@@ -150,7 +156,7 @@ def _export(photos) -> dict:
             ],
         })
     return {
-        "galleries": [{"slug": slug, "name": used[slug]} for slug in sorted(used)],
+        "galleries": [used[slug] for slug in sorted(used)],
         "photos": exported,
     }
 

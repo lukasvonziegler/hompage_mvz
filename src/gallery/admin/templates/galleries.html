@@ -24,7 +24,7 @@
   <thead><tr><th>Name</th><th>Photos</th><th>Published</th><th>Folder</th><th>Merge into</th><th></th></tr></thead>
   <tbody>
   {% for gallery in galleries %}
-  <tr>
+  <tr class="main">
     <td>
       <form method="post" action="{{ url_for('rename_gallery', gallery_id=gallery.id) }}" class="row">
         <input name="name" value="{{ gallery.name }}" required aria-label="Name of {{ gallery.name }}">
@@ -48,6 +48,14 @@
     <td>
       <form method="post" action="{{ url_for('delete_gallery', gallery_id=gallery.id) }}" data-confirm="Delete the gallery “{{ gallery.name }}”? Its photos stay in the library as drafts without a gallery.">
         <button class="danger">Delete</button>
+      </form>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="6">
+      <form method="post" action="{{ url_for('describe_gallery', gallery_id=gallery.id) }}" class="row">
+        <textarea class="grow" name="description" rows="2" placeholder="Description, optional. Shown to visitors." aria-label="Description of {{ gallery.name }}">{{ gallery.description }}</textarea>
+        <button>Save description</button>
       </form>
     </td>
   </tr>

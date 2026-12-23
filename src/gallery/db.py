@@ -7,14 +7,15 @@ import unicodedata
 from collections.abc import Iterable
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 GALLERIES = """
 CREATE TABLE galleries (
-  id       INTEGER PRIMARY KEY,
-  name     TEXT NOT NULL,
-  name_key TEXT NOT NULL UNIQUE,
-  slug     TEXT NOT NULL UNIQUE
+  id          INTEGER PRIMARY KEY,
+  name        TEXT NOT NULL,
+  name_key    TEXT NOT NULL UNIQUE,
+  slug        TEXT NOT NULL UNIQUE,
+  description TEXT NOT NULL DEFAULT ''
 );
 """
 
@@ -43,7 +44,7 @@ CREATE INDEX photos_by_gallery ON photos (gallery_id);
 # A photo with several tags goes to the tag with the most photos.
 TAGS_TO_GALLERIES = f"""
 {GALLERIES}
-INSERT INTO galleries SELECT id, name, name_key, slug FROM tags;
+INSERT INTO galleries (id, name, name_key, slug) SELECT id, name, name_key, slug FROM tags;
 ALTER TABLE photos RENAME TO old_photos;
 {PHOTOS}
 INSERT INTO photos (id, sha256, key, original_name, title, description, taken_at,
@@ -67,7 +68,8 @@ DROP TABLE old_photos;
 """
 
 SELECT_PHOTOS = (
-    "SELECT photos.*, galleries.name AS gallery_name, galleries.slug AS gallery_slug"
+    "SELECT photos.*, galleries.name AS gallery_name, galleries.slug AS gallery_slug,"
+    " galleries.description AS gallery_description"
     " FROM photos LEFT JOIN galleries ON galleries.id = photos.gallery_id"
 )
 NEWEST_FIRST = "ORDER BY taken_at IS NULL, taken_at DESC, key"
@@ -106,6 +108,9 @@ def connect(path: Path) -> sqlite3.Connection:
             f" PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
         )
         return conn
+    if version == 2:
+        _add_gallery_description(conn, path)
+        return conn
     conn.close()
     if version > SCHEMA_VERSION:
         raise RuntimeError(f"{path} was created by a newer version of this program")
@@ -113,6 +118,27 @@ def connect(path: Path) -> sqlite3.Connection:
         f"{path} still uses tags. Close the admin GUI everywhere, then run once: "
         "uv run gallery migrate"
     )
+
+
+def _add_gallery_description(conn: sqlite3.Connection, path: Path) -> None:
+    """Version 2 to 3. Small and safe enough to happen by itself, after a backup."""
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if _version(conn) != 2:
+            return  # another process was faster
+        # Read through a second connection: SQLite does not copy a database
+        # through the connection that holds its write lock.
+        source = sqlite3.connect(path)
+        copy = sqlite3.connect(path.with_name(f"{path.name}.v2.bak"))
+        try:
+            source.backup(copy)
+        finally:
+            copy.close()
+            source.close()
+        conn.execute(
+            "ALTER TABLE galleries ADD COLUMN description TEXT NOT NULL DEFAULT ''"
+        )
+        conn.execute("PRAGMA user_version = 3")
 
 
 def _version(conn: sqlite3.Connection) -> int:
@@ -131,7 +157,8 @@ def migrate(path: Path) -> Path | None:
         shutil.copy2(path, backup)
         # Foreign keys are off here, as SQLite requires for rebuilding a table.
         conn.executescript(
-            f"BEGIN IMMEDIATE; {TAGS_TO_GALLERIES} PRAGMA user_version = 2; COMMIT;"
+            f"BEGIN IMMEDIATE; {TAGS_TO_GALLERIES}"
+            f" PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
         )
         return backup
     finally:
@@ -279,13 +306,28 @@ def rename_gallery(conn, gallery_id: int, name: str) -> None:
         )
 
 
+def describe_gallery(conn, gallery_id: int, description: str) -> None:
+    with conn:
+        conn.execute(
+            "UPDATE galleries SET description = ? WHERE id = ?",
+            (description, gallery_id),
+        )
+
+
 def merge_galleries(conn, source_id: int, target_id: int) -> None:
+    """The target keeps its description, or gets that of the source if empty."""
     if source_id == target_id:
         return
     with conn:
         conn.execute(
             "UPDATE photos SET gallery_id = ? WHERE gallery_id = ?",
             (target_id, source_id),
+        )
+        conn.execute(
+            "UPDATE galleries SET description = COALESCE("
+            "(SELECT description FROM galleries WHERE id = ?), '')"
+            " WHERE id = ? AND description = ''",
+            (source_id, target_id),
         )
         conn.execute("DELETE FROM galleries WHERE id = ?", (source_id,))
 

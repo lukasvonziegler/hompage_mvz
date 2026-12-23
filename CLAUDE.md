@@ -39,8 +39,8 @@ them for manual testing instead of the real library.
 ## Never publish by accident
 
 - Drafts must not reach `dist/`, neither as data nor as images.
-- Exported fields are listed explicitly. Camera, lens, original file name and
-  time of day stay local.
+- Exported fields are listed explicitly. Original file name and time of day
+  stay local.
 - Public images carry no metadata.
 - Insert user text with `textContent`, never `innerHTML`.
 

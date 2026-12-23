@@ -42,10 +42,28 @@ h1 { margin: 0; font-size: clamp(1.8rem, 4vw, 2.75rem); font-weight: 500; line-h
 .grid { display: grid; gap: clamp(.4rem, .8vw, .75rem); padding: 0 var(--space) var(--space); grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr)); }
 .grid img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; background: #1d1f20; transition: opacity .2s; }
 .grid a { display: block; color: inherit; text-decoration: none; }
-.grid a:hover img { opacity: .82; }
+.tile { position: relative; min-width: 0; }
+.tile:hover img { opacity: .82; }
+
+/* Lies over the picture and lets clicks through, except on button and panel. */
+.info { position: absolute; top: 0; left: 0; right: 0; aspect-ratio: 3 / 2; pointer-events: none; }
+.info button { position: absolute; z-index: 1; top: .6rem; right: .6rem; width: 1.9rem; height: 1.9rem; padding: 0; border: 1.5px solid currentColor; border-radius: 50%; background: rgb(10 10 11 / .6); font: italic 600 1.05rem/1 Georgia, serif; opacity: 0; pointer-events: auto; transition: opacity .2s; }
+.tile:hover .info button, .info button:focus-visible, .info.open button { opacity: 1; }
+.info .panel { position: absolute; top: .3rem; right: .3rem; width: max-content; max-width: calc(100% - .6rem); max-height: calc(100% - .6rem); min-height: 2.5rem; overflow: auto; overscroll-behavior: contain; padding: .55rem 3rem .65rem .9rem; border-radius: 4px; background: rgb(10 10 11 / .88); font-size: .9rem; visibility: hidden; pointer-events: auto; }
+.info.open .panel { visibility: visible; }
+.info .panel p { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.info .panel .title { font-size: 1rem; font-weight: 500; }
+.info .panel .text { white-space: pre-line; }
+.info .panel .detail { color: var(--muted); }
+.info .panel :not(.detail) + .detail { margin-top: .35rem; }
+@media (hover: none) {
+  #grid .info { display: none; } /* the full view shows the same */
+  .info button { width: 2.5rem; height: 2.5rem; opacity: 1; }
+  .info .panel { padding-right: 3.6rem; min-height: 3.1rem; }
+}
 #galleries { row-gap: 1.75rem; column-gap: 1.25rem; }
 #galleries h2 { margin: .6rem 0 0; font-size: 1.15rem; font-weight: 500; line-height: 1.3; overflow-wrap: anywhere; }
-#galleries p { margin: 0; font-size: .9rem; color: var(--muted); }
+#galleries a p { margin: 0; font-size: .9rem; color: var(--muted); }
 
 #viewer { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #0a0a0b; color: var(--text); overflow: hidden; }
 #viewer[open] { display: grid; grid-template-rows: minmax(0, 1fr) auto; }

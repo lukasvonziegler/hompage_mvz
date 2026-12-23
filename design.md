@@ -36,7 +36,7 @@ automatic tagging, multiple languages.
 | Look | Dark, minimal | Photos are the focus |
 | Public language | German, Swiss spelling (`ss`, never `ß`) | |
 | Admin, code, docs language | English | |
-| Shown to visitors | Title, description, date, gallery | Camera and lens are stored but never exported |
+| Shown to visitors | Title, description, date, camera, lens, gallery and its description | File name and time of day are never exported |
 | Grouping | Each photo is in one gallery or none; no tags | Simple to understand, and matches folders |
 | Publishing | Needs a gallery *and* the status "published" | A gallery can be prepared before it goes online |
 | Folders in `originals/` | Follow the galleries; the database decides | Collection stays readable without this program |
@@ -106,7 +106,8 @@ CREATE TABLE galleries (
   id   INTEGER PRIMARY KEY,
   name TEXT NOT NULL,                   -- as displayed
   name_key TEXT NOT NULL UNIQUE,        -- normalised and casefolded
-  slug TEXT NOT NULL UNIQUE             -- for URLs and folders
+  slug TEXT NOT NULL UNIQUE,            -- for URLs and folders
+  description TEXT NOT NULL DEFAULT ''
 );
 ```
 
@@ -120,6 +121,8 @@ CREATE TABLE galleries (
 - Version 1 had tags. `gallery migrate` turns them into galleries once; until
   then the other commands stop with a hint. A photo with several tags goes to
   the tag with the most photos. Published photos without a tag become drafts.
+- Version 3 added the gallery description. This happens by itself at the next
+  start, after a backup to `gallery.db.v2.bak`.
 - Default journal mode, not WAL: the folder may be shared between macOS and a
   Linux sandbox, where WAL is unreliable.
 
@@ -160,7 +163,8 @@ Runs at `http://127.0.0.1:5050` (macOS uses port 5000 for AirPlay).
 - Previous/next within the current filter, also by keyboard.
 
 **Galleries**
-- Create, rename, merge, delete; shows photo counts and the folder.
+- Create, rename, describe, merge, delete; shows photo counts and the folder.
+- When merging, the target keeps its description; if empty, it gets the other one.
 - Renaming to an existing name offers to merge.
 - Deleting keeps the photos, as drafts without a gallery.
 
@@ -200,12 +204,14 @@ has a plain background.
 
 ```json
 {
-  "galleries": [{ "slug": "voegel", "name": "Vögel" }],
+  "galleries": [{ "slug": "voegel", "name": "Vögel", "description": "" }],
   "photos": [{
     "key": "3fa91c0b77de",
     "title": "",
     "description": "",
     "date": "2017-07-14",
+    "camera": "Canon EOS 60D",
+    "lens": null,
     "gallery": "voegel",
     "width": 5472,
     "height": 3648,
@@ -215,7 +221,7 @@ has a plain background.
 ```
 
 - Fields are listed explicitly in code, so new database columns are never
-  published by accident. File name, time of day, camera and lens stay local.
+  published by accident. File name and time of day stay local.
 - Galleries without a published photo are left out.
 - Order: newest first, undated last, then by key so the order is stable.
 
@@ -235,8 +241,15 @@ a subfolder. The header has the tabs **Home** and **Galerien**.
   photo), name and photo count.
 - **Gallery** (`?galerie=voegel`): responsive grid, 3:2 tiles, lazy loading with
   `srcset`. Portraits are cropped in the grid and complete in the full view.
-- **Full view** (`&foto=<key>`): `<dialog>` with title, description and date
-  (`14. Juli 2017`). Arrow keys, Escape, buttons and swiping, within the gallery.
+- **Full view** (`&foto=<key>`): `<dialog>` with title, description, date
+  (`14. Juli 2017`), camera and lens. Arrow keys, Escape, buttons and swiping, within the gallery.
+- **Info button:** an "i" at the top right of a thumbnail, visible while the
+  mouse is over the picture. Hovering over it opens a panel: for a gallery its
+  description, for a photo title, description, date, camera and lens. Empty
+  entries are left out; with none there is no button. Enter toggles the panel,
+  Escape closes it.
+- **Without a mouse** (`hover: none`): galleries always show the button and a tap
+  toggles the panel. Photos have no button, as a tap opens the full view.
 - The browser's back button works. Unknown values in the address are ignored.
 - **Accessibility:** keyboard use, visible focus, sufficient contrast, reduced
   motion respected, alt text from title, otherwise from the gallery.

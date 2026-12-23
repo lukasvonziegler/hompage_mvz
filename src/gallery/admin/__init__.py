@@ -247,6 +247,12 @@ def create_app(config: Config) -> Flask:
         library.arrange_originals(conn(), config)
         return redirect(url_for("show_galleries"))
 
+    @app.post("/galleries/<int:gallery_id>/description")
+    def describe_gallery(gallery_id):
+        text = "\n".join(request.form.get("description", "").splitlines()).strip()
+        db.describe_gallery(conn(), chosen_gallery(gallery_id), text)
+        return redirect(url_for("show_galleries"))
+
     @app.post("/galleries/<int:gallery_id>/merge")
     def merge_gallery(gallery_id):
         target = chosen_gallery(request.form.get("target"))

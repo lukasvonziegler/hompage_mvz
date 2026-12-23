@@ -32,6 +32,7 @@ function address(entry, photo) {
 }
 
 function go(url, { replace = false, state = null } = {}) {
+  closeInfo();
   history[replace ? "replaceState" : "pushState"](state, "", url);
   render();
 }
@@ -45,6 +46,64 @@ function dateText(photo) {
 function altText(photo) {
   return photo.title || galleries.find((entry) => entry.slug === photo.gallery)?.name || "Foto";
 }
+
+// --- Info button on a thumbnail: opens by mouse-over, tap or keyboard ---
+
+let openInfo = null;
+
+function closeInfo() {
+  if (!openInfo) return;
+  openInfo.classList.remove("open");
+  openInfo.firstChild.setAttribute("aria-expanded", "false");
+  openInfo = null;
+}
+
+function showInfo(info) {
+  if (openInfo === info) return;
+  closeInfo();
+  openInfo = info;
+  info.classList.add("open");
+  info.firstChild.setAttribute("aria-expanded", "true");
+}
+
+// Lines are pairs of class name and text; empty ones are left out.
+function addInfo(tile, subject, lines) {
+  const filled = lines.filter(([, text]) => text);
+  if (!filled.length) return;
+  const info = document.createElement("div");
+  info.className = "info";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "i";
+  button.setAttribute("aria-label", `Informationen zu ${subject}`);
+  button.setAttribute("aria-expanded", "false");
+  const panel = document.createElement("div");
+  panel.className = "panel";
+  panel.append(...filled.map(([name, text]) => {
+    const line = document.createElement("p");
+    line.className = name;
+    line.textContent = text;
+    return line;
+  }));
+  info.append(button, panel);
+
+  let pointer = "";
+  info.addEventListener("pointerenter", (event) => { if (event.pointerType === "mouse") showInfo(info); });
+  info.addEventListener("pointerleave", (event) => { if (event.pointerType === "mouse" && openInfo === info) closeInfo(); });
+  button.addEventListener("pointerdown", (event) => { pointer = event.pointerType; });
+  button.addEventListener("click", (event) => {
+    // The mouse has opened it already; a tap or the keyboard (detail 0) toggles.
+    if (openInfo === info && (event.detail === 0 || pointer !== "mouse")) closeInfo();
+    else showInfo(info);
+  });
+  info.addEventListener("focusout", (event) => {
+    if (openInfo === info && event.relatedTarget && !info.contains(event.relatedTarget)) closeInfo();
+  });
+  tile.append(info);
+}
+
+document.addEventListener("pointerdown", (event) => { if (openInfo && !openInfo.contains(event.target)) closeInfo(); });
+document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeInfo(); });
 
 function countText(count) {
   return count === 1 ? "1 Foto" : `${count} Fotos`;
@@ -70,16 +129,28 @@ function createImage(photo, sizes) {
 const TILE_SIZES = "(max-width: 740px) 100vw, (max-width: 1150px) 50vw, 33vw";
 
 function createTile(photo) {
+  const tile = document.createElement("div");
+  tile.className = "tile";
   const link = document.createElement("a");
   const image = createImage(photo, TILE_SIZES);
   image.loading = "lazy";
   link.href = address(gallery, photo);
   link.append(image);
   onPlainClick(link, () => go(address(gallery, photo), { state: { opened: true } }));
-  return link;
+  tile.append(link);
+  addInfo(tile, altText(photo), [
+    ["title", photo.title],
+    ["text", photo.description],
+    ["detail", dateText(photo)],
+    ["detail", photo.camera && `Kamera: ${photo.camera}`],
+    ["detail", photo.lens && `Objektiv: ${photo.lens}`],
+  ]);
+  return tile;
 }
 
 function createCard(entry) {
+  const tile = document.createElement("div");
+  tile.className = "tile";
   const link = document.createElement("a");
   const own = photosOf(entry);
   const image = createImage(own[0], TILE_SIZES); // newest photo as cover
@@ -92,7 +163,9 @@ function createCard(entry) {
   link.href = address(entry, null);
   link.append(image, name, count);
   onPlainClick(link, () => openPage(address(entry, null)));
-  return link;
+  tile.append(link);
+  addInfo(tile, entry.name, [["text", entry.description]]);
+  return tile;
 }
 
 function openPage(url) {
@@ -131,7 +204,7 @@ function renderViewer() {
     shownPhoto = null;
     if (viewer.open) viewer.close();
     $("stage").replaceChildren();
-    if (last) tiles.get(last.key)?.focus({ preventScroll: false });
+    if (last) tiles.get(last.key)?.querySelector("a").focus({ preventScroll: false });
     return;
   }
   if (current !== shownPhoto) {
@@ -142,7 +215,7 @@ function renderViewer() {
     $("stage").replaceChildren(image);
     $("title").textContent = current.title;
     $("description").textContent = current.description;
-    $("details").textContent = dateText(current);
+    $("details").textContent = [dateText(current), current.camera, current.lens].filter(Boolean).join(" · ");
     const index = visible.indexOf(current);
     $("position").textContent = `${index + 1} / ${visible.length}`;
     $("previous").hidden = index === 0;

@@ -1,4 +1,4 @@
-"""From tags (version 1) to galleries (version 2)."""
+"""From tags (version 1) to galleries (2) and their descriptions (3)."""
 
 import sqlite3
 
@@ -97,3 +97,30 @@ def test_migration_needs_a_database(config):
     with pytest.raises(FileNotFoundError):
         db.migrate(config.database)
     assert not config.database.exists()
+
+
+def test_description_column_is_added_with_a_backup(config):
+    config.library.mkdir()
+    raw = sqlite3.connect(config.database)
+    raw.executescript(
+        db.GALLERIES.replace(",\n  description TEXT NOT NULL DEFAULT ''", "") + db.PHOTOS
+        + "INSERT INTO galleries VALUES (1, 'Berg', 'berg', 'berg');"
+        "INSERT INTO photos (sha256, key, original_name, width, height, gallery_id,"
+        " published, imported_at) VALUES ('h', 'k', 'a.jpg', 3, 2, 1, 1, '2021');"
+        "PRAGMA user_version = 2;"
+    )
+    raw.close()
+
+    conn = db.connect(config.database)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+    gallery = db.list_galleries(conn)[0]
+    assert (gallery["name"], gallery["description"], gallery["published"]) == ("Berg", "", 1)
+    conn.close()
+
+    backup = sqlite3.connect(config.library / "gallery.db.v2.bak")
+    assert backup.execute("PRAGMA user_version").fetchone()[0] == 2
+    assert backup.execute("SELECT * FROM galleries").fetchall() == [
+        (1, "Berg", "berg", "berg")
+    ]
+    assert backup.execute("SELECT COUNT(*) FROM photos").fetchone()[0] == 1
+    backup.close()

@@ -131,6 +131,10 @@ def test_gallery_pages(client, photos, conn, config):
     assert post(f"/{berge}/merge", target="999").status_code == 400
     post(f"/{berge}/merge", target=berg)
     assert [(g["name"], g["photos"]) for g in db.list_galleries(conn)] == [("Berg", 2)]
+    post(f"/{berg}/description", description=" Eins\r\n<b>Zwei</b> ")
+    assert db.find_gallery(conn, "Berg")["description"] == "Eins\n<b>Zwei</b>"
+    assert "&lt;b&gt;Zwei" in client.get("/galleries").text
+    assert post("/999/description", description="x").status_code == 400
     post(f"/{berg}/rename", name="Alpen")
     assert len(list((config.originals / "alpen").iterdir())) == 2
     post(f"/{berg}/delete")

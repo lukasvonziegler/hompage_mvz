@@ -27,16 +27,22 @@ def dist_text(config):
 
 def test_drafts_and_private_fields_stay_local(conn, config):
     public = add(conn, config, "geheim-name.jpg", color="red", gallery="Offen",
-                 taken="2017:07:14 10:20:30", camera="GeheimCam", lens="GeheimLens")
+                 taken="2017:07:14 10:20:30", camera="Cam", lens="Lens")
     draft = add(conn, config, "entwurf.jpg", published=False, gallery="Privat")
+    db.describe_gallery(conn, public["gallery_id"], "Text")
+    db.describe_gallery(conn, draft["gallery_id"], "Privater Text")
     result = builder.build(conn, config)
     assert (result.photos, result.failed) == (1, [])
 
     data = json.loads((config.dist / "photos.json").read_text())
-    assert data["galleries"] == [{"slug": "offen", "name": "Offen"}]
+    assert data["galleries"] == [
+        {"slug": "offen", "name": "Offen", "description": "Text"}
+    ]
     assert set(data["photos"][0]) == {
-        "key", "title", "description", "date", "gallery", "width", "height", "images"
+        "key", "title", "description", "date", "camera", "lens", "gallery", "width",
+        "height", "images"
     }
+    assert (data["photos"][0]["camera"], data["photos"][0]["lens"]) == ("Cam", "Lens")
     assert data["photos"][0]["date"] == "2017-07-14"
     text = dist_text(config)
     assert public["key"] in text

@@ -65,6 +65,18 @@ def test_folders_follow_the_galleries(conn, config, ids):
     assert library.arrange_originals(conn, config) == 0
 
 
+def test_merging_keeps_a_description(conn):
+    ids = [db.create_gallery(conn, name) for name in "ABC"]
+    db.describe_gallery(conn, ids[0], "from A")
+    db.merge_galleries(conn, ids[0], ids[1])
+    assert db.find_gallery(conn, "B")["description"] == "from A"
+    db.describe_gallery(conn, ids[2], "from C")
+    db.merge_galleries(conn, ids[2], ids[1])
+    assert db.find_gallery(conn, "B")["description"] == "from A"
+    db.merge_galleries(conn, 999, ids[1])
+    assert db.find_gallery(conn, "B")["description"] == "from A"
+
+
 def test_two_galleries_can_swap_names(conn, config, ids):
     first, second = db.create_gallery(conn, "A"), db.create_gallery(conn, "B")
     db.set_gallery(conn, ids[:1], first)

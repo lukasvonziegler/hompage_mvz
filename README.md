@@ -28,7 +28,8 @@ Importing, building and previewing also work from the admin GUI. Typical steps:
 3. **Build site**, then **Preview**.
 
 Only published photos in a gallery reach the website, as resized WebP images without
-metadata. File names, camera and lens are never published.
+metadata. The website shows title, description,
+date, camera and lens; file names and the time of day are never published.
 
 ## Folders
 
