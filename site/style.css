@@ -8,6 +8,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html { background: var(--back); }
+html:has(#viewer[open]) { overflow: hidden; overscroll-behavior: none; }
 body { margin: 0; color: var(--text); font: 1rem/1.5 "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif; }
 :focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
@@ -30,6 +31,8 @@ h1 { margin: 0 0 1.25rem; font-size: clamp(1.8rem, 4vw, 2.75rem); font-weight: 5
 
 #viewer { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #0a0a0b; color: var(--text); overflow: hidden; }
 #viewer[open] { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+/* Leaves sideways swiping to app.js instead of the browser's back gesture. */
+#viewer { overscroll-behavior: none; touch-action: pan-y pinch-zoom; }
 #stage { min-height: 0; }
 #stage img { display: block; width: 100%; height: 100%; object-fit: contain; background: center / contain no-repeat; }
 #caption { display: flex; justify-content: space-between; align-items: end; gap: 1.5rem; padding: .8rem var(--space); max-height: 35vh; max-height: 35dvh; overflow: auto; }

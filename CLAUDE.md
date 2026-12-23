@@ -10,12 +10,13 @@ website. Read `design.md` before making changes. If a decision changes, update
 uv sync
 uv run pytest
 uv run gallery import <folder>
-uv run gallery admin       # 127.0.0.1:5000
+uv run gallery admin       # 127.0.0.1:5050
 uv run gallery build       # writes dist/
 uv run gallery preview     # 127.0.0.1:8000
 ```
 
-These exist once build step 1 to 3 in `design.md` are done.
+`GALLERY_LIBRARY` and `GALLERY_DIST` point the commands at other folders. Use
+them for manual testing instead of the real library.
 
 ## Rules
 
@@ -56,7 +57,7 @@ or an import in the sandbox while the user has the GUI open on the Mac.
 
 ## Workflow
 
-- Follow the build order in `design.md`, one step at a time, and let the user
-  check each step before starting the next.
+- After changing image sizes, quality or processing, increase `IMAGE_RECIPE` in
+  `src/gallery/config.py`.
 - Run the tests before each commit. Keep commits small.
 - Check visual changes in a browser at desktop and phone size.

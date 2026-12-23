@@ -1,6 +1,7 @@
 # Design: photo gallery
 
-Status: agreed plan, nothing implemented yet. Last updated 2026-12-23.
+Status: MVP implemented (build order steps 1 to 3), awaiting feedback.
+Last updated 2026-12-23.
 
 ## 1. Goal
 
@@ -58,8 +59,9 @@ design.md, CLAUDE.md
 src/gallery/
   config.py      paths, image sizes, site title
   db.py          schema, migrations, queries
-  importer.py    copy, hash, read metadata
-  images.py      orientation, colour conversion, resizing
+  files.py       safe file writing
+  library.py     import, thumbnails, deletion
+  images.py      metadata, orientation, colour conversion, resizing
   builder.py     generate dist/
   cli.py         commands
   admin/         Flask app, templates, static files
@@ -133,7 +135,7 @@ summary lists imported, duplicate, skipped and failed files.
 
 ## 7. Admin GUI
 
-Runs at `http://127.0.0.1:5000`.
+Runs at `http://127.0.0.1:5050` (macOS uses port 5000 for AirPlay).
 
 **Library**
 - Thumbnail grid; click selects, shift-click selects a range, "select all" uses
@@ -152,7 +154,8 @@ Runs at `http://127.0.0.1:5000`.
 **Import, build, preview**
 - Import by folder path or by dropping files. Files upload one at a time, so
   one large request is never needed.
-- Build with a result summary; open the preview.
+- Build with a result summary. The preview is served by the admin GUI itself at
+  `/preview/`.
 
 **Safety**
 - Listens on `127.0.0.1` only, no login.
@@ -173,7 +176,7 @@ Runs at `http://127.0.0.1:5000`.
   size or quality settings change, so browsers never show outdated files.
 - Only missing files are rendered, several at a time.
 - Measured on 11 example photos: 19 / 65 / 224 / 430 KB on average, so about
-  150 MB for all 205.
+  150 MB for all 205. The real total for all 205 is 125 MB.
 
 **Data**: `photos.json` contains published photos only:
 
@@ -233,6 +236,9 @@ uv run gallery admin
 uv run gallery build
 uv run gallery preview          # serves dist/ on 127.0.0.1:8000
 ```
+
+`GALLERY_LIBRARY` and `GALLERY_DIST` point the commands at other folders, for
+example to try something on a copy.
 
 ## 11. Tests
 
