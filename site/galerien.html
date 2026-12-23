@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:">
-  <meta name="theme-color" content="#121314">
+  <meta name="theme-color" content="#d6dddc">
   <title>Galerien – {{SITE_TITLE}}</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
@@ -20,9 +20,12 @@
   </header>
   <main>
     <div class="intro">
-      <a id="back" href="galerien.html" hidden>← Alle Galerien</a>
       <h1 id="heading" tabindex="-1">Galerien</h1>
-      <p id="status" role="status">Galerien werden geladen …</p>
+      <div class="note">
+        <p id="lead" hidden></p>
+        <p id="status" role="status">Galerien werden geladen …</p>
+        <a id="back" href="galerien.html" hidden>← Alle Galerien</a>
+      </div>
     </div>
     <div id="galleries" class="grid"></div>
     <div id="grid" class="grid" hidden></div>
@@ -37,9 +40,9 @@
         <p id="description"></p>
         <p id="details"></p>
       </div>
-      <p id="position"></p>
     </div>
     <button id="close" type="button" aria-label="Schliessen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
+    <p id="position"></p>
     <button id="previous" type="button" aria-label="Vorheriges Foto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg></button>
     <button id="next" type="button" aria-label="Nächstes Foto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4l8 8-8 8"/></svg></button>
   </dialog>

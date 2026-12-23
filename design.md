@@ -33,7 +33,7 @@ automatic tagging, multiple languages.
 | Public images | WebP, longest edge 400 / 800 / 1600 / 2400 px | Small files; 2400 px is the agreed maximum |
 | Dependencies | Flask, Pillow; pytest for development | Little to maintain |
 | Frontend | Plain HTML, CSS, JS; no npm, no CDN, no external fonts | Works for years, no third-party requests |
-| Look | Dark, minimal | Photos are the focus |
+| Look | Like a photo book: fog-grey wall, dark petrol ink, heather red as the only accent, Baskerville or a similar system serif, large and small plates with wide margins | Photos are the focus; the wall is dark enough that bright skies keep an edge |
 | Public language | German, Swiss spelling (`ss`, never `ß`) | |
 | Admin, code, docs language | English | |
 | Shown to visitors | Title, description, date, camera, lens, gallery and its description | File name and time of day are never exported |
@@ -235,14 +235,19 @@ has a plain background.
 Two German pages, using relative paths so that they work at the domain root or in
 a subfolder. The header has the tabs **Home** and **Galerien**.
 
-- **Home** (`index.html`): wallpaper, title, short text, link to the galleries.
+- **Home** (`index.html`): wallpaper as a framed plate, below it title, short text, link to the galleries.
   Needs no JavaScript.
 - **Galleries** (`galerien.html`): sorted by name, each with cover (its newest
-  photo), name and photo count.
-- **Gallery** (`?galerie=voegel`): responsive grid, 3:2 tiles, lazy loading with
-  `srcset`. Portraits are cropped in the grid and complete in the full view.
+  photo), name and photo count. Large and small covers alternate sides.
+- **Gallery** (`?galerie=voegel`): name, description, photo count, then 3:2 tiles
+  with lazy loading and `srcset`. The layout repeats every twelve photos: a large
+  plate with two small ones, three, the reverse, three. On phones: one across,
+  then two. `app.js` knows the large places only to choose `sizes`; change both
+  together. Portraits are shown whole on a light mount.
 - **Full view** (`&foto=<key>`): `<dialog>` with title, description, date
   (`14. Juli 2017`), camera and lens. Arrow keys, Escape, buttons and swiping, within the gallery.
+  In wide windows text and buttons stand in a column beside the photo, otherwise
+  above and below; nothing covers it. Photos cross-fade.
 - **Info button:** an "i" at the top right of a thumbnail, visible while the
   mouse is over the picture. Hovering over it opens a panel: for a gallery its
   description, for a photo title, description, date, camera and lens. Empty

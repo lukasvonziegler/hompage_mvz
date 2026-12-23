@@ -126,14 +126,26 @@ function createImage(photo, sizes) {
   return image;
 }
 
-const TILE_SIZES = "(max-width: 740px) 100vw, (max-width: 1150px) 50vw, 33vw";
+// A thumbnail appears softly once it has loaded.
+function createThumbnail(photo, { large, fullOnPhone }) {
+  const image = createImage(photo, `(max-width: 45rem) ${fullOnPhone ? 90 : 45}vw, ${large ? 60 : 30}vw`);
+  image.loading = "lazy";
+  image.classList.add("loading");
+  image.classList.toggle("upright", photo.width < photo.height);
+  for (const type of ["load", "error"]) image.addEventListener(type, () => image.classList.remove("loading"));
+  return image;
+}
 
-function createTile(photo) {
+// The style sheet decides which places in the layout are large; this only
+// tells the browser which image file to load for them.
+function createTile(photo, index) {
   const tile = document.createElement("div");
   tile.className = "tile";
   const link = document.createElement("a");
-  const image = createImage(photo, TILE_SIZES);
-  image.loading = "lazy";
+  const image = createThumbnail(photo, {
+    large: index % 12 === 0 || index % 12 === 7,
+    fullOnPhone: index % 3 === 0 || (index % 3 === 1 && index === visible.length - 1),
+  });
   link.href = address(gallery, photo);
   link.append(image);
   onPlainClick(link, () => go(address(gallery, photo), { state: { opened: true } }));
@@ -148,14 +160,17 @@ function createTile(photo) {
   return tile;
 }
 
-function createCard(entry) {
+function createCard(entry, index) {
   const tile = document.createElement("div");
   tile.className = "tile";
   const link = document.createElement("a");
   const own = photosOf(entry);
-  const image = createImage(own[0], TILE_SIZES); // newest photo as cover
+  // Newest photo as cover.
+  const image = createThumbnail(own[0], {
+    large: index % 4 === 0 || index % 4 === 3 || (index % 4 === 2 && index === galleries.length - 1),
+    fullOnPhone: true,
+  });
   image.alt = "";
-  image.loading = "lazy";
   const name = document.createElement("h2");
   name.textContent = entry.name;
   const count = document.createElement("p");
@@ -181,13 +196,15 @@ function renderOverview() {
   if (gallery === shownGallery) return;
   shownGallery = gallery;
   tiles.clear();
-  for (const photo of visible) tiles.set(photo.key, createTile(photo));
+  visible.forEach((photo, index) => tiles.set(photo.key, createTile(photo, index)));
   grid.replaceChildren(...tiles.values());
   grid.hidden = !gallery;
   $("galleries").hidden = Boolean(gallery);
   $("back").hidden = !gallery;
   $("tab").setAttribute("aria-current", gallery ? "true" : "page");
   $("heading").textContent = gallery ? gallery.name : "Galerien";
+  $("lead").textContent = gallery ? gallery.description : "";
+  $("lead").hidden = !gallery?.description;
   document.title = gallery ? `${gallery.name} – ${listTitle}` : listTitle;
   $("status").textContent = gallery ? countText(visible.length)
     : galleries.length === 0 ? "Hier gibt es noch keine Galerien."
@@ -212,10 +229,14 @@ function renderViewer() {
     const image = createImage(current, viewerSizes(current));
     // The small version fills the space until the large one has loaded.
     image.style.backgroundImage = `url("${current.images[0].src}")`;
-    $("stage").replaceChildren(image);
+    showOnStage(image);
     $("title").textContent = current.title;
     $("description").textContent = current.description;
-    $("details").textContent = [dateText(current), current.camera, current.lens].filter(Boolean).join(" · ");
+    $("details").replaceChildren(...[dateText(current), current.camera, current.lens].filter(Boolean).map((text) => {
+      const part = document.createElement("span");
+      part.textContent = text;
+      return part;
+    }));
     const index = visible.indexOf(current);
     $("position").textContent = `${index + 1} / ${visible.length}`;
     $("previous").hidden = index === 0;
@@ -227,8 +248,21 @@ function renderViewer() {
   if (!viewer.open) viewer.showModal();
 }
 
+// The previous picture fades out while the new one fades in.
+function showOnStage(image) {
+  const last = $("stage").lastElementChild;
+  // Moving it in the document would stop the transition, so it stays in place.
+  while ($("stage").childElementCount > 1) $("stage").firstElementChild.remove();
+  $("stage").append(image);
+  if (!last) return;
+  last.alt = "";
+  last.classList.add("leaving");
+  setTimeout(() => last.remove(), 600);
+}
+
 function viewerSizes(photo) {
-  return `min(100vw, ${Math.round(100 * photo.width / photo.height)}vh)`;
+  const byHeight = `${Math.round(100 * photo.width / photo.height)}vh`;
+  return `(min-width: 40rem) and (min-aspect-ratio: 5/4) min(80vw, ${byHeight}), min(100vw, ${byHeight})`;
 }
 
 function step(offset) {
