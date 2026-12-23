@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block head %}<script src="{{ url_for('static', filename='library.js') }}" defer></script>{% endblock %}
+{% block main %}
+<form class="filters" method="get">
+  <label>Show
+    <select name="state">
+      <option value="">All photos</option>
+      {% for value, label in [('untagged', 'Untagged'), ('draft', 'Drafts'), ('published', 'Published'), ('undated', 'No date')] %}
+      <option value="{{ value }}" {% if selected.state == value %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Tag
+    <select name="tag">
+      <option value="">Any tag</option>
+      {% for tag in tags %}
+      <option value="{{ tag.id }}" {% if selected.tag == tag.id %}selected{% endif %}>{{ tag.name }} ({{ tag.photos }})</option>
+      {% endfor %}
+    </select>
+  </label>
+  <noscript><button>Apply</button></noscript>
+  <span class="muted">{{ photos|length }} of {{ total }} photos</span>
+  {% if selected %}<a href="{{ url_for('show_library') }}">Clear filter</a>{% endif %}
+</form>
+
+{% if photos %}
+<section class="bulk" aria-label="Actions for selected photos">
+  <div class="row">
+    <strong id="count" role="status">0 selected</strong>
+    <button type="button" id="all">Select all</button>
+    <button type="button" id="none">Select none</button>
+    <span class="gap"></span>
+    <button type="button" data-action="publish">Publish</button>
+    <button type="button" data-action="unpublish">Set to draft</button>
+    <button type="button" data-action="delete" class="danger">Delete</button>
+  </div>
+  <form class="row" id="tag-form">
+    <label class="grow">Tags, separated by commas
+      <input id="tags" data-tags="{{ tags|map(attribute='name')|list|tojson|forceescape }}" autocomplete="off">
+    </label>
+    <button data-action="add" class="primary">Add tags</button>
+    <button type="button" data-action="remove">Remove tags</button>
+  </form>
+  <p id="error" class="error" role="alert"></p>
+</section>
+<p class="muted">Click to select, Shift-click for a range. Double-click or “Edit” opens a photo.</p>
+<ul class="grid" id="grid">
+  {% for photo in photos %}
+  <li>
+    <button type="button" class="tile" data-id="{{ photo.id }}" data-href="{{ url_for('show_photo', key=photo.key, **selected) }}" aria-pressed="false" aria-label="{{ photo.title or photo.original_name }}">
+      <img src="{{ url_for('thumbnail', key=photo.key) }}" alt="" loading="lazy" width="{{ photo.width }}" height="{{ photo.height }}">
+    </button>
+    <div class="info">
+      <span class="name">{{ photo.title or photo.original_name }}</span>
+      <a href="{{ url_for('show_photo', key=photo.key, **selected) }}">Edit</a>
+    </div>
+    <div class="info muted">
+      <span class="name">{{ photo_tags.get(photo.id, [])|map(attribute='name')|join(', ') or 'no tags' }}</span>
+      {% if photo.published %}<span class="live">Published</span>{% else %}<span>Draft</span>{% endif %}
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% elif total %}
+<p>No photos match this filter.</p>
+{% else %}
+<p>The library is empty. <a href="{{ url_for('show_import') }}">Import photos</a> to start.</p>
+{% endif %}
+{% endblock %}

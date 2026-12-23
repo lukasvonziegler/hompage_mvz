@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:">
+  <meta name="theme-color" content="#121314">
+  <title>{{SITE_TITLE}}</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>{{SITE_TITLE}}</h1>
+    <div id="filter" role="group" aria-label="Nach Schlagwort filtern" hidden></div>
+    <p id="status" role="status">Fotos werden geladen …</p>
+  </header>
+  <main id="grid"></main>
+  <noscript><p class="message">Bitte aktiviere JavaScript, um die Fotos zu sehen.</p></noscript>
+
+  <dialog id="viewer" aria-label="Foto">
+    <div id="stage"></div>
+    <div id="caption">
+      <div>
+        <h2 id="title"></h2>
+        <p id="description"></p>
+        <p id="details"></p>
+      </div>
+      <p id="position"></p>
+    </div>
+    <button id="close" type="button" aria-label="Schliessen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
+    <button id="previous" type="button" aria-label="Vorheriges Foto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg></button>
+    <button id="next" type="button" aria-label="Nächstes Foto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4l8 8-8 8"/></svg></button>
+  </dialog>
+</body>
+</html>

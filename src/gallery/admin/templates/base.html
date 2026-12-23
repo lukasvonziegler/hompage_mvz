@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Library{% endblock %} – Gallery admin</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}">
+  <script src="{{ url_for('static', filename='admin.js') }}" defer></script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <header class="top">
+    <nav>
+      {% for endpoint, label in [('show_library', 'Library'), ('show_tags', 'Tags'), ('show_import', 'Import')] %}
+      <a href="{{ url_for(endpoint) }}" {% if request.endpoint == endpoint %}aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+    <p id="job" role="status"></p>
+    <button id="build" type="button">Build site</button>
+    <a href="{{ url_for('preview') }}" target="_blank">Preview</a>
+  </header>
+  <main>{% block main %}{% endblock %}</main>
+</body>
+</html>

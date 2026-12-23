@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Import{% endblock %}
+{% block head %}<script src="{{ url_for('static', filename='import.js') }}" defer></script>{% endblock %}
+{% block main %}
+<p>Photos are copied into the library as drafts. The source files stay unchanged, and photos already in the library are skipped.</p>
+<section class="panel">
+  <h2>From a folder</h2>
+  <form id="folder-form" class="row">
+    <label class="grow">Folder path, including its subfolders
+      <input name="folder" required placeholder="/Users/you/Pictures/Trip">
+    </label>
+    <button class="primary">Import folder</button>
+  </form>
+  <p id="folder-error" class="error" role="alert"></p>
+</section>
+<section class="panel" id="drop">
+  <h2>Single files</h2>
+  <label>Drop JPEG files here or choose them
+    <input type="file" id="files" accept="image/jpeg" multiple>
+  </label>
+  <p id="upload-status" role="status"></p>
+  <ul id="upload-errors" class="error"></ul>
+</section>
+{% endblock %}

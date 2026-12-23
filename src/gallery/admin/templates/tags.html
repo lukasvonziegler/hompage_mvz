@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Tags{% endblock %}
+{% block main %}
+{% if conflict %}
+<section class="notice" role="alert">
+  <p>“{{ conflict.target.name }}” already exists. Merge “{{ conflict.source.name }}” into it?</p>
+  <form method="post" action="{{ url_for('merge_tag', tag_id=conflict.source.id) }}" class="row">
+    <input type="hidden" name="target" value="{{ conflict.target.id }}">
+    <button class="primary">Merge</button>
+    <a href="{{ url_for('show_tags') }}">Cancel</a>
+  </form>
+</section>
+{% endif %}
+{% if tags %}
+<table>
+  <thead><tr><th>Name</th><th>Photos</th><th>Merge into</th><th></th></tr></thead>
+  <tbody>
+  {% for tag in tags %}
+  <tr>
+    <td>
+      <form method="post" action="{{ url_for('rename_tag', tag_id=tag.id) }}" class="row">
+        <input name="name" value="{{ tag.name }}" required aria-label="Name of {{ tag.name }}">
+        <button>Rename</button>
+      </form>
+    </td>
+    <td><a href="{{ url_for('show_library', tag=tag.id) }}">{{ tag.photos }}</a></td>
+    <td>
+      {% if tags|length > 1 %}
+      <form method="post" action="{{ url_for('merge_tag', tag_id=tag.id) }}" class="row" data-confirm="Merge “{{ tag.name }}” into the chosen tag? This cannot be undone.">
+        <select name="target" required aria-label="Merge {{ tag.name }} into">
+          <option value="">Choose…</option>
+          {% for other in tags if other.id != tag.id %}<option value="{{ other.id }}">{{ other.name }}</option>{% endfor %}
+        </select>
+        <button>Merge</button>
+      </form>
+      {% endif %}
+    </td>
+    <td>
+      <form method="post" action="{{ url_for('delete_tag', tag_id=tag.id) }}" data-confirm="Delete the tag “{{ tag.name }}”? The photos stay.">
+        <button class="danger">Delete</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p>No tags yet. Select photos in the <a href="{{ url_for('show_library') }}">library</a> to add some.</p>
+{% endif %}
+{% endblock %}

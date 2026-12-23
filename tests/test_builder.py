@@ -1,0 +1,152 @@
+import json
+
+import pytest
+from conftest import jpeg
+from PIL import Image, ImageCms
+
+from gallery import builder, db, images, library
+
+
+def add(conn, config, name, *, published=True, tags=(), **options):
+    library.import_bytes(conn, config, jpeg(**options), name)
+    photo = next(p for p in db.list_photos(conn) if p["original_name"] == name)
+    db.add_tags(conn, [photo["id"]], tags)
+    db.set_published(conn, [photo["id"]], published)
+    return photo
+
+
+def dist_text(config):
+    return "".join(
+        p.name + (p.read_text() if p.suffix != ".webp" else "")
+        for p in config.dist.rglob("*") if p.is_file()
+    )
+
+
+def test_drafts_and_private_fields_stay_local(conn, config):
+    public = add(conn, config, "geheim-name.jpg", color="red", tags=["Offen"],
+                 taken="2017:07:14 10:20:30", camera="GeheimCam", lens="GeheimLens")
+    draft = add(conn, config, "entwurf.jpg", published=False, tags=["Privat"])
+    result = builder.build(conn, config)
+    assert (result.photos, result.failed) == (1, [])
+
+    data = json.loads((config.dist / "photos.json").read_text())
+    assert data["tags"] == [{"slug": "offen", "name": "Offen"}]
+    assert set(data["photos"][0]) == {
+        "key", "title", "description", "date", "tags", "width", "height", "images"
+    }
+    assert data["photos"][0]["date"] == "2017-07-14"
+    text = dist_text(config)
+    assert public["key"] in text
+    for private in (draft["key"], "entwurf", "Privat", "geheim", "Geheim", "10:20"):
+        assert private not in text
+
+
+def test_images_carry_no_metadata(conn, config):
+    add(conn, config, "a.jpg", taken="2017:07:14 10:20:30", camera="Cam",
+        icc=ImageCms.ImageCmsProfile(images.SRGB).tobytes())
+    builder.build(conn, config)
+    files = list((config.dist / "img").iterdir())
+    assert files
+    for path in files:
+        with Image.open(path) as image:
+            assert not image.getexif()
+            assert not {"exif", "icc_profile", "xmp"} & set(image.info)
+
+
+def test_foreign_colour_profile_is_converted():
+    # LAB primaries are far from sRGB; a different-gamma profile must change values.
+    buffer = Image.new("RGB", (8, 8), (200, 100, 50))
+    buffer.info["icc_profile"] = _adobe_like_profile()
+    red, green, blue = images.to_srgb(buffer).getpixel((0, 0))
+    # Adobe RGB (200, 100, 50) is a more saturated red in sRGB.
+    assert red > 215 and abs(green - 100) < 8 and blue < 50
+
+
+def _adobe_like_profile() -> bytes:
+    """Minimal matrix profile with the Adobe RGB (1998) primaries, gamma 2.2."""
+    import struct
+
+    def fixed(value):
+        return struct.pack(">i", round(value * 65536))
+
+    def xyz(*values):
+        return b"XYZ \0\0\0\0" + b"".join(map(fixed, values))
+
+    curve = b"curv\0\0\0\0" + struct.pack(">IH", 1, round(2.19921875 * 256)) + b"\0\0"
+    text = b"desc\0\0\0\0" + struct.pack(">I", 5) + b"Test\0" + b"\0" * 79
+    tags = {
+        b"desc": text,
+        b"cprt": b"text\0\0\0\0None\0\0\0\0",
+        b"wtpt": xyz(0.9642, 1.0, 0.8249),
+        b"rXYZ": xyz(0.60974, 0.31111, 0.01947),
+        b"gXYZ": xyz(0.20528, 0.62567, 0.06087),
+        b"bXYZ": xyz(0.14919, 0.06322, 0.74457),
+        b"rTRC": curve, b"gTRC": curve, b"bTRC": curve,
+    }
+    offset = 128 + 4 + 12 * len(tags)
+    table, body = struct.pack(">I", len(tags)), b""
+    for name, content in tags.items():
+        content += b"\0" * (-len(content) % 4)
+        table += name + struct.pack(">II", offset + len(body), len(content))
+        body += content
+    header = (
+        struct.pack(">I", offset + len(body)) + b"\0\0\0\0" + b"\x02\x10\0\0"
+        + b"mntrRGB XYZ " + struct.pack(">6H", 2020, 1, 1, 0, 0, 0) + b"acsp"
+        + b"\0" * 28 + fixed(0.9642) + fixed(1.0) + fixed(0.8249)
+    )
+    return header.ljust(128, b"\0") + table + body
+
+
+@pytest.mark.parametrize("size, expected", [
+    ((300, 200), [300]),
+    ((400, 200), [400]),
+    ((1000, 1500), [400, 800, 1500]),
+    ((2400, 1600), [400, 800, 1600, 2400]),
+    ((6000, 4000), [400, 800, 1600, 2400]),
+])
+def test_never_enlarged(size, expected):
+    assert images.target_sizes(*size) == expected
+
+
+def test_image_files_match_the_data(conn, config):
+    add(conn, config, "tall.jpg", size=(600, 901), orientation=1)
+    add(conn, config, "turned.jpg", size=(900, 600), orientation=6)
+    builder.build(conn, config)
+    data = json.loads((config.dist / "photos.json").read_text())
+    for photo in data["photos"]:
+        for entry in photo["images"]:
+            with Image.open(config.dist / entry["src"]) as image:
+                assert image.width == entry["width"]
+                assert image.height > image.width
+
+
+def test_second_build_and_unpublishing(conn, config):
+    photo = add(conn, config, "a.jpg", color="red")
+    add(conn, config, "b.jpg", color="blue")
+    assert builder.build(conn, config).rendered == 2
+    assert builder.build(conn, config).rendered == 0
+
+    foreign = [config.dist / "img" / "notes.webp", config.dist / "CNAME"]
+    for path in foreign:
+        path.write_text("keep")
+    db.set_published(conn, [photo["id"]], False)
+    result = builder.build(conn, config)
+    assert (result.photos, result.removed) == (1, 1)
+    assert not list((config.dist / "img").glob(f"{photo['key']}*"))
+    assert all(path.exists() for path in foreign)
+
+
+def test_missing_original_is_reported_and_left_out(conn, config):
+    photo = add(conn, config, "a.jpg", color="red")
+    add(conn, config, "b.jpg", color="blue")
+    library.original_path(config, photo).unlink()
+    result = builder.build(conn, config)
+    assert result.photos == 1
+    assert [name for name, _ in result.failed] == ["a.jpg"]
+
+
+def test_page_is_complete(conn, config):
+    builder.build(conn, config)
+    page = (config.dist / "index.html").read_text()
+    assert "{{" not in page and "app.js?v=" in page and "style.css?v=" in page
+    assert "ß" not in dist_text(config)
