@@ -47,6 +47,16 @@ function altText(photo) {
   return photo.title || galleries.find((entry) => entry.slug === photo.gallery)?.name || "Foto";
 }
 
+// Pairs of label and value; unknown values are left out.
+function exposure(photo) {
+  return [
+    ["Belichtungszeit", photo.exposure_time],
+    ["Blende", photo.aperture],
+    ["ISO", photo.iso],
+    ["Brennweite", photo.focal_length],
+  ].filter(([, value]) => value);
+}
+
 // --- Info button on a thumbnail: opens by mouse-over, tap or keyboard ---
 
 let openInfo = null;
@@ -156,6 +166,8 @@ function createTile(photo, index) {
     ["detail", dateText(photo)],
     ["detail", photo.camera && `Kamera: ${photo.camera}`],
     ["detail", photo.lens && `Objektiv: ${photo.lens}`],
+    // On one line and without labels, as the panel of a small tile is low.
+    ["detail", exposure(photo).map(([label, value]) => (label === "ISO" ? `ISO ${value}` : value)).join(" · ")],
   ]);
   return tile;
 }
@@ -232,7 +244,11 @@ function renderViewer() {
     showOnStage(image);
     $("title").textContent = current.title;
     $("description").textContent = current.description;
-    $("details").replaceChildren(...[dateText(current), current.camera, current.lens].filter(Boolean).map((text) => {
+    const details = [
+      dateText(current), current.camera, current.lens,
+      ...exposure(current).map(([label, value]) => `${label} ${value}`),
+    ];
+    $("details").replaceChildren(...details.filter(Boolean).map((text) => {
       const part = document.createElement("span");
       part.textContent = text;
       return part;

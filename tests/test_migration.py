@@ -1,8 +1,10 @@
-"""From tags (version 1) to galleries (2) and their descriptions (3)."""
+"""From tags (version 1) to galleries (2), their descriptions (3) and exposure (4)."""
 
+import re
 import sqlite3
 
 import pytest
+from conftest import jpeg
 
 from gallery import cli, db, library
 
@@ -28,6 +30,7 @@ CREATE INDEX photo_tags_by_tag ON photo_tags (tag_id);
 INSERT INTO tags VALUES (1, 'Berg', 'berg', 'berg'), (2, 'Reise 2', 'reise 2', 'reise-2');
 PRAGMA user_version = 1;
 """
+VERSION_3_PHOTOS = re.sub(r"  (exposure_time|aperture|iso|focal_length) .*\n", "", db.PHOTOS)
 
 
 @pytest.fixture
@@ -103,7 +106,7 @@ def test_description_column_is_added_with_a_backup(config):
     config.library.mkdir()
     raw = sqlite3.connect(config.database)
     raw.executescript(
-        db.GALLERIES.replace(",\n  description TEXT NOT NULL DEFAULT ''", "") + db.PHOTOS
+        db.GALLERIES.replace(",\n  description TEXT NOT NULL DEFAULT ''", "") + VERSION_3_PHOTOS
         + "INSERT INTO galleries VALUES (1, 'Berg', 'berg', 'berg');"
         "INSERT INTO photos (sha256, key, original_name, width, height, gallery_id,"
         " published, imported_at) VALUES ('h', 'k', 'a.jpg', 3, 2, 1, 1, '2021');"
@@ -112,7 +115,7 @@ def test_description_column_is_added_with_a_backup(config):
     raw.close()
 
     conn = db.connect(config.database)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
     gallery = db.list_galleries(conn)[0]
     assert (gallery["name"], gallery["description"], gallery["published"]) == ("Berg", "", 1)
     conn.close()
@@ -123,4 +126,38 @@ def test_description_column_is_added_with_a_backup(config):
         (1, "Berg", "berg", "berg")
     ]
     assert backup.execute("SELECT COUNT(*) FROM photos").fetchone()[0] == 1
+    backup.close()
+
+
+def test_exposure_is_read_from_the_originals(config):
+    config.create_library()
+    raw = sqlite3.connect(config.database)
+    raw.executescript(db.GALLERIES + VERSION_3_PHOTOS + "PRAGMA user_version = 3;")
+    raw.execute("INSERT INTO galleries VALUES (1, 'Berg', 'berg', 'berg', '')")
+    raw.executemany(
+        "INSERT INTO photos (sha256, key, original_name, title, width, height,"
+        " gallery_id, imported_at) VALUES (?1, ?1, 'a_b.jpg', 'T', 3, 2, ?2, '2021')",
+        [("k1", 1), ("k2", None), ("k3", None), ("k4", None)],
+    )
+    raw.commit()
+    raw.close()
+    (config.originals / "berg").mkdir()
+    data = jpeg(exposure=(0.004, 6.3, 200, 100.0))
+    (config.originals / "berg" / "k1_a_b.jpg").write_bytes(data)
+    (config.originals / "k2_a_b.jpg").write_bytes(jpeg())
+    (config.originals / "k3_a_b.jpg").write_bytes(b"damaged")  # and k4 is missing
+
+    conn = db.connect(config.database)
+    photos = {photo["key"]: photo for photo in db.list_photos(conn)}
+    conn.close()
+    assert [photos["k1"][name] for name in db.EXPOSURE_COLUMNS] == [
+        "1/250 s", "f/6.3", "200", "100 mm"
+    ]
+    for key in ("k2", "k3", "k4"):
+        assert [photos[key][name] for name in db.EXPOSURE_COLUMNS] == [None] * 4
+    assert {photo["title"] for photo in photos.values()} == {"T"}
+    assert (config.originals / "berg" / "k1_a_b.jpg").read_bytes() == data
+
+    backup = sqlite3.connect(config.library / "gallery.db.v3.bak")
+    assert backup.execute("PRAGMA user_version").fetchone()[0] == 3
     backup.close()
