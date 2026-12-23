@@ -1,9 +1,9 @@
 :root {
   color-scheme: dark;
   --wall: #000;
-  --ink: #dddbd7;     /* soft white, does not glare */
-  --muted: #a19f9b;
-  --heather: #d29bb3;
+  --ink: #c5b9a0;     /* soft white, does not glare */
+  --muted: #776f5e;
+  --heather: #9bd2b8;
   --hairline: #5c5b59;
   --edge-line: #ffffff24; /* just inside each picture, so that dark ones do not dissolve into the wall */
   --margin: clamp(1.25rem, 5.5vw, 6rem);
