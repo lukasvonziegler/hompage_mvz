@@ -1,11 +1,11 @@
 :root {
-  color-scheme: light;
-  --wall: #d6dddc;    /* fog, a little darker than paper so that bright skies keep an edge */
-  --mount: #eef2f1;
-  --ink: #15272d;
-  --muted: #43565b;
-  --heather: #6b2c4a;
-  --hairline: #9dabac;
+  color-scheme: dark;
+  --wall: #000;
+  --ink: #dddbd7;     /* soft white, does not glare */
+  --muted: #a19f9b;
+  --heather: #d29bb3;
+  --hairline: #5c5b59;
+  --edge-line: #ffffff24; /* just inside each picture, so that dark ones do not dissolve into the wall */
   --margin: clamp(1.25rem, 5.5vw, 6rem);
   --column-gap: clamp(1rem, 2.6vw, 2.75rem);
   /* With 3:2 pictures this makes two small plates exactly as high as a large one. */
@@ -22,6 +22,8 @@ body {
   font: 1.125rem/1.5 Baskerville, "Palatino Linotype", Palatino, "Book Antiqua", "EB Garamond", Georgia, serif;
   font-variant-numeric: oldstyle-nums;
   font-kerning: normal;
+  -webkit-font-smoothing: antialiased; /* light text on black looks too bold on a Mac otherwise */
+  -moz-osx-font-smoothing: grayscale;
 }
 :focus-visible { outline: 2px solid var(--heather); outline-offset: 4px; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
@@ -46,7 +48,7 @@ h1 { margin: 0; font-size: clamp(2.9rem, 6vw, 7rem); font-weight: 400; line-heig
 .enter { grid-area: 3 / 9 / auto / span 4; justify-self: start; margin-top: .5rem; padding: .3rem 0; text-decoration: underline 1px var(--hairline); text-underline-offset: .4em; transition: color var(--slow), text-decoration-color var(--slow); }
 .enter:hover { color: var(--heather); text-decoration-color: currentColor; }
 /* contain: size lets the plate take the space that is left, whatever its own height. */
-#wallpaper { --gap: clamp(1.5rem, 4vh, 2.75rem); grid-area: 1 / 1 / auto / -1; display: block; width: 100%; height: calc(100% - var(--gap)); min-height: min(18rem, 40vh); contain: size; object-fit: cover; margin-bottom: var(--gap); }
+#wallpaper { --gap: clamp(1.5rem, 4vh, 2.75rem); grid-area: 1 / 1 / auto / -1; display: block; width: 100%; height: calc(100% - var(--gap)); min-height: min(18rem, 40vh); contain: size; object-fit: cover; margin-bottom: var(--gap); outline: 1px solid var(--edge-line); outline-offset: -1px; }
 .home main:not(:has(#wallpaper)) { grid-template-rows: 1fr auto auto 1.4fr; }
 
 .intro { align-items: end; padding-block: clamp(1.5rem, 5vw, 5rem) clamp(1.75rem, 3.5vw, 3.5rem); }
@@ -62,8 +64,8 @@ h1 { margin: 0; font-size: clamp(2.9rem, 6vw, 7rem); font-weight: 400; line-heig
 .tile { position: relative; min-width: 0; }
 .grid a { display: block; }
 .grid a:focus-visible { outline-offset: .4rem; }
-.grid img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; outline: 1px solid transparent; outline-offset: 0; transition: opacity var(--slow), outline-color var(--slow), outline-offset var(--slow); }
-.grid img.upright { object-fit: contain; background: var(--mount); padding: 4%; }
+.grid img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; outline: 1px solid var(--edge-line); outline-offset: -1px; transition: opacity var(--slow), outline-color var(--slow), outline-offset var(--slow); }
+.grid img.upright { object-fit: contain; padding: 4%; outline-color: var(--hairline); }
 .grid img.loading { opacity: 0; }
 @media (hover: hover) {
   .tile:hover img { outline-color: var(--muted); outline-offset: .4rem; }
@@ -88,10 +90,11 @@ h1 { margin: 0; font-size: clamp(2.9rem, 6vw, 7rem); font-weight: 400; line-heig
 
 /* Lies over the picture and lets clicks through, except on button and panel. */
 .info { position: absolute; z-index: 1; top: 0; left: 0; right: 0; aspect-ratio: 3 / 2; pointer-events: none; }
-.info button { position: absolute; z-index: 1; top: .75rem; right: .75rem; width: 2rem; height: 2rem; padding: 0; border-radius: 50%; background: var(--mount); font-size: 1.2rem; font-style: italic; line-height: 1; opacity: 0; pointer-events: auto; transition: opacity var(--slow); }
+.info button { position: absolute; z-index: 1; top: .75rem; right: .75rem; width: 2rem; height: 2rem; padding: 0; border-radius: 50%; background: var(--wall); font-size: 1.2rem; font-style: italic; line-height: 1; opacity: 0; pointer-events: auto; transition: opacity var(--slow); }
 .tile:hover .info button, .info button:focus-visible, .info.open button { opacity: 1; }
 /* Like the small label beside a picture in an exhibition. */
-.info .panel { position: absolute; top: .75rem; right: .75rem; width: max-content; max-width: min(24rem, 100% - 1.5rem); max-height: calc(100% - 1.5rem); min-height: 2rem; overflow: auto; overscroll-behavior: contain; padding: .8rem 3.25rem .9rem 1.1rem; background: var(--mount); font-size: 1rem; line-height: 1.4; opacity: 0; visibility: hidden; pointer-events: auto; transition: opacity .35s, visibility .35s; }
+.info .panel { position: absolute; top: .75rem; right: .75rem; width: max-content; max-width: min(24rem, 100% - 1.5rem); max-height: calc(100% - 1.5rem); min-height: 2rem; overflow: auto; overscroll-behavior: contain; padding: .8rem 3.25rem .9rem 1.1rem; background: var(--wall); outline: 1px solid var(--hairline); outline-offset: -1px; font-size: 1rem; line-height: 1.4; opacity: 0; visibility: hidden; pointer-events: auto; transition: opacity .35s, visibility .35s; }
+.info.open button { background: none; }
 .info.open .panel { opacity: 1; visibility: visible; }
 .info .panel p { margin: 0; overflow-wrap: anywhere; }
 .info .panel .title { font-size: 1.3rem; line-height: 1.2; }
