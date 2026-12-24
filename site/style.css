@@ -41,7 +41,7 @@ h1 { margin: 0; font-size: clamp(2.9rem, 6vw, 7rem); font-weight: 400; line-heig
 .message { margin: 0; padding: 0 var(--margin) 3rem; }
 
 /* Two thirds and one third: headings, plates and margin notes share these edges. */
-.home main, .intro { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: var(--column-gap); }
+.home main, .intro, .about main { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: var(--column-gap); }
 
 .home { min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; }
 .home main { flex: 1; grid-template-rows: minmax(0, 1fr) auto auto; padding-bottom: clamp(1.75rem, 5vh, 3.5rem); }
@@ -52,6 +52,12 @@ h1 { margin: 0; font-size: clamp(2.9rem, 6vw, 7rem); font-weight: 400; line-heig
 /* contain: size lets the plate take the space that is left, whatever its own height. */
 #wallpaper { --gap: clamp(1.5rem, 4vh, 2.75rem); grid-area: 1 / 1 / auto / -1; display: block; width: 100%; height: calc(100% - var(--gap)); min-height: min(18rem, 40vh); contain: size; object-fit: cover; margin-bottom: var(--gap); outline: 1px solid var(--edge-line); outline-offset: -1px; }
 .home main:not(:has(#wallpaper)) { grid-template-rows: 1fr auto auto 1.4fr; }
+
+.about main { grid-template-rows: auto 1fr; padding-block: clamp(1.5rem, 5vw, 5rem) clamp(4rem, 9vw, 9rem); }
+.about h1 { grid-area: 1 / 7 / auto / -1; margin-left: -.04em; }
+.about p { grid-area: 2 / 7 / auto / -1; max-width: 60ch; margin: clamp(1.25rem, 2.5vw, 2.5rem) 0 0; font-size: 1.3rem; white-space: pre-line; overflow-wrap: anywhere; }
+/* Whole, and not higher than the window. */
+#portrait { grid-area: 1 / 1 / span 2 / span 5; display: block; width: auto; max-width: 100%; height: auto; max-height: 85vh; outline: 1px solid var(--edge-line); outline-offset: -1px; }
 
 .intro { align-items: end; padding-block: clamp(1.5rem, 5vw, 5rem) clamp(1.75rem, 3.5vw, 3.5rem); }
 #heading { grid-column: span 8; margin-left: -.04em; }
@@ -164,6 +170,9 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.25; stro
   .enter { margin-top: .9rem; }
   .home main:not(:has(#wallpaper)) { align-content: center; grid-template-rows: auto; }
   #heading, .note { grid-column: 1 / -1; }
+  .about main { grid-template-rows: none; }
+  .about h1, .about p, #portrait { grid-area: auto / 1 / auto / -1; }
+  #portrait { margin-top: 1.5rem; }
   .note { margin-top: .75rem; }
   .spread { flex-direction: column; align-items: flex-start; gap: 2.5rem; }
   /* Across the page, but upright covers not higher than most screens. */

@@ -31,7 +31,14 @@ def jpeg(size=(300, 200), color="teal", *, taken=None, camera=None, lens=None,
 
 @pytest.fixture
 def config(tmp_path):
-    return Config(library=tmp_path / "library", dist=tmp_path / "dist")
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    return Config(
+        library=tmp_path / "library",
+        dist=tmp_path / "dist",
+        wallpaper=assets / "wallpaper.jpg",
+        about_image=assets / "about_image.jpg",
+    )
 
 
 @pytest.fixture

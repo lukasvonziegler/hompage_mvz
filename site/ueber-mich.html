@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:">
+  <meta name="theme-color" content="#000000">
+  <title>Über mich – {{SITE_TITLE}}</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="about">
+  <header>
+    <a class="brand" href="index.html">{{SITE_TITLE}}</a>
+    <nav aria-label="Hauptnavigation">
+      <a href="index.html">Home</a>
+      <a href="galerien.html">Galerien</a>
+      <a href="ueber-mich.html" aria-current="page">Über mich</a>
+    </nav>
+  </header>
+  <main>
+    <h1>Über mich</h1>
+    {{ABOUT_IMAGE}}
+    <p>{{ABOUT_TEXT}}</p>
+  </main>
+</body>
+</html>
