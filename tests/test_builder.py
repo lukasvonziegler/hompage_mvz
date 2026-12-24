@@ -37,7 +37,7 @@ def test_drafts_and_private_fields_stay_local(conn, config):
 
     data = json.loads((config.dist / "photos.json").read_text())
     assert data["galleries"] == [
-        {"slug": "offen", "name": "Offen", "description": "Text"}
+        {"slug": "offen", "name": "Offen", "description": "Text", "cover": None}
     ]
     assert set(data["photos"][0]) == {
         "key", "title", "description", "date", "camera", "lens", "exposure_time",
@@ -232,3 +232,30 @@ def test_crop_replaces_the_whole_photo_on_the_site(conn, config):
     size, (red, _, blue) = build("3:4", 1)
     assert size == (450, 600) and blue > 200 and red < 50
     assert build(None, 0.5)[0] == (900, 600)
+
+
+def test_chosen_cover_and_wallpaper(conn, config):
+    chosen = add(conn, config, "a.jpg", size=(900, 600), color="red")
+    add(conn, config, "b.jpg", color="blue")
+    config.wallpaper.write_bytes(jpeg((500, 300)))
+    with conn:
+        conn.execute(
+            "UPDATE photos SET cover = 1, wallpaper = 1, crop_ratio = '1:1' WHERE id = ?",
+            (chosen["id"],),
+        )
+
+    def build():
+        builder.build(conn, config)
+        data = json.loads((config.dist / "photos.json").read_text())
+        return data["galleries"][0]["cover"], (config.dist / "index.html").read_text()
+
+    cover, home = build()
+    assert cover == chosen["key"]
+    assert f"img/{chosen['key']}" in home and "600w" in home  # cropped
+    assert len(list((config.dist / "img").iterdir())) == 3  # wallpaper.jpg is not used
+
+    # As a draft it must disappear everywhere, and the file is used again.
+    db.set_published(conn, [chosen["id"]], False)
+    cover, home = build()
+    assert cover is None and "500w" in home
+    assert chosen["key"] not in dist_text(config)

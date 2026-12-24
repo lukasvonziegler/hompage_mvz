@@ -35,6 +35,7 @@ automatic tagging, multiple languages.
 | Frontend | Plain HTML, CSS, JS; no npm, no CDN, no external fonts | Works for years, no third-party requests |
 | Look | Like a photo book on black: black wall, soft white ink, pale heather as the only accent, Baskerville or a similar system serif, large and small plates with wide margins | Photos are the focus; a faint line inside each picture keeps an edge on dark ones |
 | Photo format | Native unless a crop is chosen: 4:3, 3:2, 3:4 or a custom ratio; stored as numbers, applied by the build | Originals stay untouched, a crop can be changed at any time |
+| Preview and wallpaper | Chosen on the photo page, one per gallery and one for the site, stored in the database | Replacing asks first; `wallpaper.jpg` is kept as the fallback |
 | Gallery layout | Fixed cycle if all photos are 4:3 (the usual format of new photos), otherwise a solver in the browser | Every photo is shown whole, and mixed shapes look like the fixed cycle |
 | Public language | German, Swiss spelling (`ss`, never `ß`) | |
 | Admin, code, docs language | English | |
@@ -75,7 +76,7 @@ tests/
 example_data/    not in git
 library/         not in git, THE FOLDER TO BACK UP
   gallery.db
-  wallpaper.jpg  background of the home page, optional
+  wallpaper.jpg  home page background while no photo is chosen, optional
   originals/     <key>_<original name>, for photos without a gallery
     <slug>/      the same, one folder per gallery
   thumbs/        admin thumbnails, can be regenerated
@@ -108,8 +109,11 @@ CREATE TABLE photos (
   focal_length  TEXT,                   -- 100 mm
   crop_ratio    TEXT,                   -- width:height as in 4:3, NULL for native
   crop_position REAL NOT NULL DEFAULT 0.5,  -- 0 left or top, 1 right or bottom
+  cover         INTEGER NOT NULL DEFAULT 0 CHECK (cover IN (0, 1)),
+  wallpaper     INTEGER NOT NULL DEFAULT 0 CHECK (wallpaper IN (0, 1)),
   CHECK (published = 0 OR gallery_id IS NOT NULL)
 );
+-- Unique indexes allow one cover per gallery and one wallpaper.
 
 CREATE TABLE galleries (
   id   INTEGER PRIMARY KEY,
@@ -136,6 +140,8 @@ CREATE TABLE galleries (
   (`gallery.db.v3.bak`), and reads them from the originals of existing photos.
 - Version 5 added the crop in the same way (`gallery.db.v4.bak`). Existing photos
   stay native.
+- Version 6 added cover and wallpaper in the same way (`gallery.db.v5.bak`).
+- A cover that moves to another gallery is no longer a cover.
 - Default journal mode, not WAL: the folder may be shared between macOS and a
   Linux sandbox, where WAL is unreliable.
 
@@ -177,10 +183,15 @@ Runs at `http://127.0.0.1:5050` (macOS uses port 5000 for AirPlay).
 - Format: native, 4:3, 3:2, 3:4 or custom (two numbers, at most 20:1). A white box
   shows the published part and the rest is darkened. The crop is as large as
   possible; dragging the box or a slider moves it.
+- Checkboxes make the photo the preview picture (cover) of its gallery or the
+  wallpaper of the home page. If there is one already, a question comes first.
+  Drafts can be chosen, but show on the site only once published. The library
+  marks the chosen photos.
 
 **Galleries**
 - Create, rename, describe, merge, delete; shows photo counts and the folder.
-- When merging, the target keeps its description; if empty, it gets the other one.
+- When merging, the target keeps its description and cover; if missing, it gets
+  those of the other one.
 - Renaming to an existing name offers to merge.
 - Deleting keeps the photos, as drafts without a gallery.
 
@@ -212,7 +223,8 @@ Runs at `http://127.0.0.1:5050` (macOS uses port 5000 for AirPlay).
 - Measured on 11 example photos: 19 / 65 / 224 / 430 KB on average, so about
   150 MB for all 205. The real total for all 205 is 125 MB.
 
-**Wallpaper**: `library/wallpaper.jpg` is rendered like a photo, without
+**Wallpaper**: the chosen photo if it is published, with its own images and crop.
+Otherwise `library/wallpaper.jpg` is rendered like a photo, without
 metadata, and written into the home page. Its name is derived separately, so it
 does not reveal a draft that is the same photo. Without the file the home page
 has a plain background.
@@ -221,7 +233,7 @@ has a plain background.
 
 ```json
 {
-  "galleries": [{ "slug": "voegel", "name": "Vögel", "description": "" }],
+  "galleries": [{ "slug": "voegel", "name": "Vögel", "description": "", "cover": null }],
   "photos": [{
     "key": "3fa91c0b77de",
     "title": "",
@@ -244,6 +256,7 @@ has a plain background.
 - `width` and `height` are those of the cropped photo.
 - Fields are listed explicitly in code, so new database columns are never
   published by accident. File name and time of day stay local.
+- `cover` is the key of the chosen published photo, or null for the newest one.
 - Galleries without a published photo are left out.
 - Order: newest first, undated last, then by key so the order is stable.
 
@@ -259,8 +272,8 @@ a subfolder. The header has the tabs **Home** and **Galerien**.
 
 - **Home** (`index.html`): wallpaper as a framed plate, below it title, short text, link to the galleries.
   Needs no JavaScript.
-- **Galleries** (`galerien.html`): sorted by name, each with cover (its newest
-  photo), name and photo count. Large and small covers alternate sides.
+- **Galleries** (`galerien.html`): sorted by name, each with cover (the chosen
+  photo or the newest), name and photo count. Large and small covers alternate sides.
 - **Gallery** (`?galerie=voegel`): name, description, photo count, then the photos
   with lazy loading and `srcset`, each in its own shape and in order.
 - **Layout of a gallery** (`layout.js`): the page is a pile of blocks whose outer

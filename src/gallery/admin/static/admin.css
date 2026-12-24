@@ -23,6 +23,7 @@ button:disabled { opacity: .45; cursor: default; }
 .error { color: var(--danger); margin: 0; }
 .error:empty, #upload-status:empty { display: none; }
 .live { color: var(--ok); }
+.chosen { color: var(--accent); }
 .row { display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; }
 .row > strong, .row > a, .row > span { align-self: center; }
 .gap { flex: 1; }

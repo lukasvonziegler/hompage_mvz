@@ -144,3 +144,34 @@ def test_filters(conn, ids):
     assert found(state="unassigned") == ids[2:]
     assert found(state="published") == ids[:1]
     assert found(state="undated") == ids
+
+
+def test_covers_stay_unique_and_in_their_gallery(conn, config):
+    ids = []
+    for color in ("red", "green", "blue"):
+        library.import_bytes(conn, config, jpeg(color=color), f"{color}.jpg")
+        ids.append(conn.execute("SELECT MAX(id) FROM photos").fetchone()[0])
+    first, second, third = ids
+    berg, see, tal = (db.create_gallery(conn, name) for name in ("Berg", "See", "Tal"))
+
+    def choose(*photo_ids):
+        with conn:
+            conn.executemany("UPDATE photos SET cover = 1 WHERE id = ?", [(i,) for i in photo_ids])
+
+    def covers():
+        return {photo["id"]: photo["gallery_id"] for photo in db.chosen_photos(conn)}
+
+    db.set_gallery(conn, [first], berg)
+    db.set_gallery(conn, [second, third], see)
+    choose(first, second)
+    db.set_gallery(conn, [first], berg)
+    assert covers() == {first: berg, second: see}
+    db.merge_galleries(conn, see, berg)
+    assert covers() == {first: berg}
+    db.merge_galleries(conn, berg, tal)
+    assert covers() == {first: tal}
+    db.set_gallery(conn, [first], None)
+    assert covers() == {}
+    choose(second)
+    db.delete_gallery(conn, tal)
+    assert covers() == {}

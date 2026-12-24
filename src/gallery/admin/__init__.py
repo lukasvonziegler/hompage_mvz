@@ -162,6 +162,8 @@ def create_app(config: Config) -> Flask:
         photo = get_photo(key)
         selected = current_filter()
         before, after = neighbours(photo, selected)
+        chosen = db.chosen_photos(conn())
+        wallpaper = next((p for p in chosen if p["wallpaper"]), None)
         return render_template(
             "photo.html",
             photo=photo,
@@ -170,6 +172,9 @@ def create_app(config: Config) -> Flask:
             before=before,
             after=after,
             ratios=RATIOS,
+            covers={p["gallery_id"]: p for p in chosen if p["cover"]},
+            wallpaper=wallpaper,
+            wallpaper_file=config.wallpaper.exists(),
         )
 
     def entered_crop() -> tuple[str | None, float]:
@@ -217,6 +222,8 @@ def create_app(config: Config) -> Flask:
                 gallery_id=chosen_gallery(request.form.get("gallery")),
                 crop_ratio=crop_ratio,
                 crop_position=crop_position,
+                cover="cover" in request.form,
+                wallpaper="wallpaper" in request.form,
             )
         except db.NoGallery as error:
             abort(400, str(error))

@@ -3,15 +3,44 @@
 const form = document.getElementById("photo-form");
 const gallery = document.getElementById("gallery");
 const published = document.getElementById("published");
+const cover = document.getElementById("cover");
+const wallpaper = document.getElementById("wallpaper");
 let changed = false;
 
 function checkGallery() {
-  published.disabled = !gallery.value;
-  if (!gallery.value) published.checked = false;
+  for (const box of [published, cover]) {
+    box.disabled = !gallery.value;
+    if (!gallery.value) box.checked = false;
+  }
   document.getElementById("needs-gallery").hidden = Boolean(gallery.value);
 }
-gallery.addEventListener("change", checkGallery);
+gallery.addEventListener("change", () => {
+  cover.checked = false; // it was meant for the other gallery
+  checkGallery();
+  checkPublishing();
+});
 checkGallery();
+
+// --- Preview picture and wallpaper: ask before another picture is replaced ---
+
+function checkPublishing() {
+  document.getElementById("needs-publishing").hidden = published.checked || !(cover.checked || wallpaper.checked);
+}
+published.addEventListener("change", checkPublishing);
+cover.addEventListener("change", () => {
+  const { dataset, text } = gallery.selectedOptions[0];
+  if (cover.checked && dataset.cover) {
+    cover.checked = confirm(`“${dataset.cover}” is the preview picture of “${text}”. Replace it with this photo?`);
+  }
+  checkPublishing();
+});
+wallpaper.addEventListener("change", () => {
+  if (wallpaper.checked && wallpaper.dataset.current) {
+    wallpaper.checked = confirm(`${wallpaper.dataset.current} is the wallpaper of the home page. Replace it with this photo?`);
+  }
+  checkPublishing();
+});
+checkPublishing();
 
 // --- Crop: the white box shows the published part, see crop_box in images.py ---
 

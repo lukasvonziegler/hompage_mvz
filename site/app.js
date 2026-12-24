@@ -200,10 +200,10 @@ function createCard(entry, index) {
   tile.className = "tile";
   const link = document.createElement("a");
   const own = photosOf(entry);
-  // Newest photo as cover.
+  const cover = own.find((photo) => photo.key === entry.cover) || own[0]; // or the newest
   const large = index % 4 === 0 || index % 4 === 3 || (index % 4 === 2 && index === galleries.length - 1);
-  const image = createThumbnail(own[0], `(max-width: 45rem) 90vw, ${large ? 60 : 30}vw`);
-  image.classList.toggle("upright", own[0].width < own[0].height);
+  const image = createThumbnail(cover, `(max-width: 45rem) 90vw, ${large ? 60 : 30}vw`);
+  image.classList.toggle("upright", cover.width < cover.height);
   image.alt = "";
   const name = document.createElement("h2");
   name.textContent = entry.name;
