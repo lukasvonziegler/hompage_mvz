@@ -42,7 +42,7 @@ class Config:
 
     @property
     def wallpaper(self) -> Path:
-        """Background of the home page. Optional; replace the file to change it."""
+        """Background of the home page while no published photo is chosen. Optional."""
         return self.library / "wallpaper.jpg"
 
     @property

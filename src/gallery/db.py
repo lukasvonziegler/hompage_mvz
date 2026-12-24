@@ -11,7 +11,7 @@ from PIL import Image
 
 from . import images
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 EXPOSURE_COLUMNS = ("exposure_time", "aperture", "iso", "focal_length")
 
 GALLERIES = """
@@ -47,10 +47,17 @@ CREATE TABLE photos (
   focal_length  TEXT,
   crop_ratio    TEXT,
   crop_position REAL NOT NULL DEFAULT 0.5,
+  cover         INTEGER NOT NULL DEFAULT 0 CHECK (cover IN (0, 1)),
+  wallpaper     INTEGER NOT NULL DEFAULT 0 CHECK (wallpaper IN (0, 1)),
   CHECK (published = 0 OR gallery_id IS NOT NULL)
 );
 CREATE INDEX photos_by_gallery ON photos (gallery_id);
 """
+
+# At most one cover per gallery and one wallpaper.
+ONE_COVER = "CREATE UNIQUE INDEX one_cover ON photos (gallery_id) WHERE cover = 1;"
+ONE_WALLPAPER = "CREATE UNIQUE INDEX one_wallpaper ON photos (wallpaper) WHERE wallpaper = 1;"
+PHOTOS += f"{ONE_COVER}\n{ONE_WALLPAPER}\n"
 
 # A photo with several tags goes to the tag with the most photos.
 TAGS_TO_GALLERIES = f"""
@@ -186,8 +193,18 @@ def _add_crop(conn: sqlite3.Connection, path: Path) -> None:
     conn.execute("ALTER TABLE photos ADD COLUMN crop_position REAL NOT NULL DEFAULT 0.5")
 
 
+def _add_choices(conn: sqlite3.Connection, path: Path) -> None:
+    for column in ("cover", "wallpaper"):
+        conn.execute(
+            f"ALTER TABLE photos ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0"
+            f" CHECK ({column} IN (0, 1))"
+        )
+    conn.execute(ONE_COVER)
+    conn.execute(ONE_WALLPAPER)
+
+
 # The step from each version to the next one.
-UPGRADES = {2: _add_gallery_description, 3: _add_exposure, 4: _add_crop}
+UPGRADES = {2: _add_gallery_description, 3: _add_exposure, 4: _add_crop, 5: _add_choices}
 
 
 def _version(conn: sqlite3.Connection) -> int:
@@ -253,17 +270,31 @@ def get_photo_by_id(conn, photo_id: int):
 
 def update_photo(
     conn, photo_id: int, *, title, description, taken_at, published, gallery_id,
-    crop_ratio, crop_position
+    crop_ratio, crop_position, cover, wallpaper
 ):
+    """As cover or wallpaper it replaces the photo that was chosen before."""
     if published and gallery_id is None:
         raise NoGallery("Choose a gallery before publishing this photo")
+    cover = cover and gallery_id is not None
     with conn:
+        if cover:
+            conn.execute("UPDATE photos SET cover = 0 WHERE gallery_id = ?", (gallery_id,))
+        if wallpaper:
+            conn.execute("UPDATE photos SET wallpaper = 0 WHERE wallpaper = 1")
         conn.execute(
             "UPDATE photos SET title = ?, description = ?, taken_at = ?, published = ?,"
-            " gallery_id = ?, crop_ratio = ?, crop_position = ? WHERE id = ?",
+            " gallery_id = ?, crop_ratio = ?, crop_position = ?,"
+            " cover = ?, wallpaper = ? WHERE id = ?",
             (title, description, taken_at, int(published), gallery_id, crop_ratio,
-             crop_position, photo_id),
+             crop_position, int(cover), int(wallpaper), photo_id),
         )
+
+
+def chosen_photos(conn):
+    """The covers of all galleries and the wallpaper."""
+    return conn.execute(
+        f"{SELECT_PHOTOS} WHERE photos.cover = 1 OR photos.wallpaper = 1"
+    ).fetchall()
 
 
 def set_published(conn, photo_ids: Iterable[int], published: bool) -> None:
@@ -281,12 +312,16 @@ def set_published(conn, photo_ids: Iterable[int], published: bool) -> None:
 
 
 def set_gallery(conn, photo_ids: Iterable[int], gallery_id: int | None) -> None:
-    """Move photos to a gallery. Without a gallery they become drafts."""
+    """Move photos to a gallery. Without a gallery they become drafts.
+
+    A cover belongs to its gallery only, so it does not move along.
+    """
     with conn:
         conn.executemany(
             "UPDATE photos SET gallery_id = ?,"
-            " published = CASE WHEN ? IS NULL THEN 0 ELSE published END WHERE id = ?",
-            [(gallery_id, gallery_id, photo_id) for photo_id in photo_ids],
+            " published = CASE WHEN ? IS NULL THEN 0 ELSE published END,"
+            " cover = CASE WHEN gallery_id IS ? THEN cover ELSE 0 END WHERE id = ?",
+            [(gallery_id, gallery_id, gallery_id, photo_id) for photo_id in photo_ids],
         )
 
 
@@ -367,10 +402,15 @@ def describe_gallery(conn, gallery_id: int, description: str) -> None:
 
 
 def merge_galleries(conn, source_id: int, target_id: int) -> None:
-    """The target keeps its description, or gets that of the source if empty."""
+    """The target keeps its description and cover, or gets missing ones from the source."""
     if source_id == target_id:
         return
     with conn:
+        conn.execute(
+            "UPDATE photos SET cover = 0 WHERE gallery_id = ? AND EXISTS"
+            " (SELECT 1 FROM photos WHERE gallery_id = ? AND cover = 1)",
+            (source_id, target_id),
+        )
         conn.execute(
             "UPDATE photos SET gallery_id = ? WHERE gallery_id = ?",
             (target_id, source_id),
@@ -388,7 +428,7 @@ def delete_gallery(conn, gallery_id: int) -> None:
     """The photos stay, as drafts without a gallery."""
     with conn:
         conn.execute(
-            "UPDATE photos SET gallery_id = NULL, published = 0 WHERE gallery_id = ?",
+            "UPDATE photos SET gallery_id = NULL, published = 0, cover = 0 WHERE gallery_id = ?",
             (gallery_id,),
         )
         conn.execute("DELETE FROM galleries WHERE id = ?", (gallery_id,))

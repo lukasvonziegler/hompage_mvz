@@ -41,7 +41,7 @@ h1 { margin: 0; font-size: clamp(2.9rem, 6vw, 7rem); font-weight: 400; line-heig
 .message { margin: 0; padding: 0 var(--margin) 3rem; }
 
 /* Two thirds and one third: headings, plates and margin notes share these edges. */
-.home main, .intro, .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: var(--column-gap); }
+.home main, .intro { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: var(--column-gap); }
 
 .home { min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; }
 .home main { flex: 1; grid-template-rows: minmax(0, 1fr) auto auto; padding-bottom: clamp(1.75rem, 5vh, 3.5rem); }
@@ -62,36 +62,35 @@ h1 { margin: 0; font-size: clamp(2.9rem, 6vw, 7rem); font-weight: 400; line-heig
 #lead { white-space: pre-line; }
 #status { color: var(--muted); font-style: italic; }
 
-.grid { row-gap: var(--row-gap); margin-bottom: clamp(4rem, 9vw, 9rem); }
+.grid { column-gap: var(--column-gap); row-gap: var(--row-gap); margin-bottom: clamp(4rem, 9vw, 9rem); }
 .tile { position: relative; min-width: 0; }
 .grid a { display: block; }
 .grid a:focus-visible { outline-offset: .4rem; }
-.grid img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; outline: 1px solid var(--edge-line); outline-offset: -1px; transition: opacity var(--slow), outline-color var(--slow), outline-offset var(--slow); }
-.grid img.upright { object-fit: contain; padding: 4%; outline-color: var(--hairline); }
+.grid img { display: block; width: 100%; object-fit: cover; outline: 1px solid var(--edge-line); outline-offset: -1px; transition: opacity var(--slow), outline-color var(--slow), outline-offset var(--slow); }
 .grid img.loading { opacity: 0; }
 @media (hover: hover) {
   .tile:hover img { outline-color: var(--muted); outline-offset: .4rem; }
 }
 
 /* app.js sets place and size of each tile, as calculated in layout.js. */
-#grid { display: block; position: relative; }
+#grid { position: relative; }
 #grid .tile { position: absolute; }
 #grid a, #grid img { height: 100%; }
-#grid img { aspect-ratio: auto; }
-#grid .info { bottom: 0; aspect-ratio: auto; }
+#grid .info { bottom: 0; }
 
-/* Spreads of two, the large picture changing sides. */
-#galleries { row-gap: clamp(2.5rem, 5.5vw, 6rem); align-items: end; }
-#galleries .tile { grid-column: 9 / span 4; }
-#galleries .tile:nth-child(4n+1) { grid-column: 1 / span 8; }
-#galleries .tile:nth-child(4n+3) { grid-column: 1 / span 4; }
-#galleries .tile:nth-child(4n), #galleries .tile:nth-child(4n+3):last-child { grid-column: 5 / span 8; }
+/* Spreads of two in their own shapes. app.js sets the ratio of each cover and its share of the width. */
+.spread { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--column-gap); }
+.spread.turned:has(> .tile:only-child) { justify-content: flex-end; }
+.spread:not(:last-child) { margin-bottom: clamp(2.5rem, 5.5vw, 6rem); }
+.spread .tile { width: calc((100% - var(--column-gap)) * var(--share)); }
+.spread .tile:only-child { width: calc(100% * var(--share)); }
+.spread img, .spread .info { aspect-ratio: var(--ratio); }
 #galleries h2 { margin: 1.1rem 0 0; font-size: clamp(1.7rem, 2.5vw, 2.6rem); font-weight: 400; line-height: 1.1; letter-spacing: -.01em; overflow-wrap: anywhere; hyphens: auto; transition: color var(--slow); }
 #galleries a:hover h2 { color: var(--heather); }
 #galleries a p { margin: .2rem 0 0; font-style: italic; color: var(--muted); }
 
 /* Lies over the picture and lets clicks through, except on button and panel. */
-.info { position: absolute; z-index: 1; top: 0; left: 0; right: 0; aspect-ratio: 4 / 3; pointer-events: none; }
+.info { position: absolute; z-index: 1; top: 0; left: 0; right: 0; pointer-events: none; }
 .info button { position: absolute; z-index: 1; top: .75rem; right: .75rem; width: 2rem; height: 2rem; padding: 0; border-radius: 50%; background: var(--wall); font-size: 1.2rem; font-style: italic; line-height: 1; opacity: 0; pointer-events: auto; transition: opacity var(--slow); }
 .tile:hover .info button, .info button:focus-visible, .info.open button { opacity: 1; }
 /* Like the small label beside a picture in an exhibition. */
@@ -166,7 +165,9 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.25; stro
   .home main:not(:has(#wallpaper)) { align-content: center; grid-template-rows: auto; }
   #heading, .note { grid-column: 1 / -1; }
   .note { margin-top: .75rem; }
-  #galleries .tile:nth-child(n) { grid-column: 1 / -1; }
+  .spread { flex-direction: column; align-items: flex-start; gap: 2.5rem; }
+  /* Across the page, but upright covers not higher than most screens. */
+  .spread .tile:nth-child(n) { width: min(100%, 125vw * var(--ratio)); }
   #galleries h2 { margin-top: .8rem; }
 }
 @media (prefers-reduced-motion: reduce) {

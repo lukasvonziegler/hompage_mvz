@@ -195,20 +195,35 @@ function placeTiles() {
 
 new ResizeObserver(() => { if (grid.clientWidth !== placedWidth) placeTiles(); }).observe(grid);
 
-function createCard(entry, index) {
+function coverOf(entry) {
+  const own = photosOf(entry);
+  return own.find((photo) => photo.key === entry.cover) || own[0]; // or the newest
+}
+
+// Two galleries side by side, the large cover changing sides.
+function createSpread(entries, index) {
+  const spread = document.createElement("div");
+  spread.className = "spread";
+  const ratios = entries.map((entry) => coverOf(entry).width / coverOf(entry).height);
+  const turned = index % 2 === 1;
+  const shares = turned && entries.length === 2 ? coverShares(ratios[1], ratios[0]).reverse() : coverShares(...ratios);
+  spread.classList.toggle("turned", turned);
+  spread.append(...entries.map((entry, i) => createCard(entry, ratios[i], shares[i])));
+  return spread;
+}
+
+function createCard(entry, ratio, share) {
   const tile = document.createElement("div");
   tile.className = "tile";
+  tile.style.setProperty("--ratio", ratio);
+  tile.style.setProperty("--share", share);
   const link = document.createElement("a");
-  const own = photosOf(entry);
-  // Newest photo as cover.
-  const large = index % 4 === 0 || index % 4 === 3 || (index % 4 === 2 && index === galleries.length - 1);
-  const image = createThumbnail(own[0], `(max-width: 45rem) 90vw, ${large ? 60 : 30}vw`);
-  image.classList.toggle("upright", own[0].width < own[0].height);
+  const image = createThumbnail(coverOf(entry), `(max-width: 45rem) 90vw, ${Math.ceil(90 * share)}vw`);
   image.alt = "";
   const name = document.createElement("h2");
   name.textContent = entry.name;
   const count = document.createElement("p");
-  count.textContent = countText(own.length);
+  count.textContent = countText(photosOf(entry).length);
   link.href = address(entry, null);
   link.append(image, name, count);
   onPlainClick(link, () => openPage(address(entry, null)));
@@ -356,7 +371,9 @@ async function start() {
     return;
   }
   galleries.sort((a, b) => a.name.localeCompare(b.name, "de"));
-  $("galleries").replaceChildren(...galleries.map(createCard));
+  const spreads = [];
+  for (let i = 0; i < galleries.length; i += 2) spreads.push(createSpread(galleries.slice(i, i + 2), i / 2));
+  $("galleries").replaceChildren(...spreads);
   for (const id of ["back", "tab"]) onPlainClick($(id), () => { if (gallery) openPage(address(null, null)); });
   window.addEventListener("popstate", render);
   render();

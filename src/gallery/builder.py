@@ -78,7 +78,11 @@ def build(
         Path(image["src"]).name for photo in data["photos"] for image in photo["images"]
     }
     wallpaper = ""
-    if config.wallpaper.exists():
+    chosen = next((photo["key"] for photo in photos if photo["wallpaper"]), None)
+    if chosen:  # published, so its images exist already
+        photo = next(photo for photo in data["photos"] if photo["key"] == chosen)
+        wallpaper = _wallpaper_tag(photo["images"], photo["width"], photo["height"])
+    elif config.wallpaper.exists():
         try:
             wallpaper, names = _build_wallpaper(config)
             used |= names
@@ -123,7 +127,7 @@ def _render(
 
 
 def _build_wallpaper(config: Config) -> tuple[str, set[str]]:
-    """Render the home page background. Returns its HTML and the file names."""
+    """Render library/wallpaper.jpg. Returns its HTML and the file names."""
     data = config.wallpaper.read_bytes()
     # The prefix gives a name of its own, unrelated to the same photo in the library.
     key = hashlib.sha256(b"wallpaper" + data).hexdigest()[:12]
@@ -132,14 +136,18 @@ def _build_wallpaper(config: Config) -> tuple[str, set[str]]:
     _render(config, key, width, height, lambda: image)
     sizes = images.target_sizes(width, height)
     names = [image_name(key, size) for size in sizes]
-    srcset = ", ".join(
-        f"img/{name} {images.scaled(width, height, size)[0]}w"
+    files = [
+        {"src": f"img/{name}", "width": images.scaled(width, height, size)[0]}
         for name, size in zip(names, sizes)
-    )
+    ]
+    return _wallpaper_tag(files, width, height), set(names)
+
+
+def _wallpaper_tag(files: list[dict], width: int, height: int) -> str:
+    srcset = ", ".join(f"{file['src']} {file['width']}w" for file in files)
     # It covers the window, so the longer side decides how wide it is shown.
     shown = f"max(100vw, {round(100 * width / height)}vh)"
-    tag = f'<img id="wallpaper" src="img/{names[-1]}" srcset="{srcset}" sizes="{shown}" alt="">'
-    return tag, set(names)
+    return f'<img id="wallpaper" src="{files[-1]["src"]}" srcset="{srcset}" sizes="{shown}" alt="">'
 
 
 def _export(photos) -> dict:
@@ -147,11 +155,14 @@ def _export(photos) -> dict:
     used = {}
     exported = []
     for photo in photos:
-        used[photo["gallery_slug"]] = {
+        gallery = used.setdefault(photo["gallery_slug"], {
             "slug": photo["gallery_slug"],
             "name": photo["gallery_name"],
             "description": photo["gallery_description"],
-        }
+            "cover": None,  # the newest photo
+        })
+        if photo["cover"]:
+            gallery["cover"] = photo["key"]
         width, height, crop = _public_shape(photo)
         exported.append({
             "key": photo["key"],

@@ -62,6 +62,8 @@
     </div>
     <div class="info muted">
       <span class="name">{{ photo.gallery_name or 'no gallery' }}</span>
+      {% if photo.cover %}<span class="chosen">Preview</span>{% endif %}
+      {% if photo.wallpaper %}<span class="chosen">Wallpaper</span>{% endif %}
       {% if photo.published %}<span class="live">Published</span>{% else %}<span>Draft</span>{% endif %}
     </div>
   </li>

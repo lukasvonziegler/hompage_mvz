@@ -42,7 +42,9 @@ date, camera, lens and exposure; file names and the time of day are never publis
 | `site/` | Source of the public pages | yes |
 
 The site title, home page text and image sizes are set in `src/gallery/config.py`.
-To change the home page background, replace `library/wallpaper.jpg` and build.
+To change the home page background or the preview picture of a gallery, open a
+photo in the admin GUI, tick the box and build. Without a chosen photo the home page
+shows `library/wallpaper.jpg`.
 Change galleries in the admin GUI, not by moving files in `library/originals/`.
 
 ## Development

@@ -190,3 +190,30 @@ def test_photo_format(client, photos, conn):
         custom | {"ratio_width": "100"},
     ):
         assert save(400, **bad) == ("2.35:1", 0.5)
+
+
+def test_choosing_preview_and_wallpaper(client, photos, conn, config, berg):
+    first, second, _ = photos
+    see = db.create_gallery(conn, "See")
+
+    def save(photo, **data):
+        response = client.post(f"/photo/{photo['key']}", data=data, headers=LOCAL)
+        assert response.status_code == 302
+        return {(p["id"], p["cover"], p["wallpaper"]) for p in db.chosen_photos(conn)}
+
+    def page(photo):
+        return client.get(f"/photo/{photo['key']}").text
+
+    assert "data-c" not in page(first)  # nothing to replace
+    config.wallpaper.write_bytes(b"x")
+    assert "The file library/wallpaper.jpg" in page(first)
+    both = {"cover": "on", "wallpaper": "on"}
+    assert save(first, gallery=berg, **both) == {(first["id"], 1, 1)}
+    assert "data-c" not in page(first)
+    assert 'data-cover="blue.jpg"' in page(second) and "“blue.jpg”" in page(second)
+    assert save(second, gallery=berg, **both) == {(second["id"], 1, 1)}
+    assert save(first, gallery=see, cover="on") == {(first["id"], 1, 0), (second["id"], 1, 1)}
+    assert "Wallpaper</span>" in client.get("/").text
+    assert save(first, gallery="", cover="on") == {(second["id"], 1, 1)}  # needs a gallery
+    assert save(second, gallery=berg) == set()
+    assert config.wallpaper.exists()

@@ -20,7 +20,7 @@
     <label>Gallery
       <select name="gallery" id="gallery">
         <option value="">No gallery</option>
-        {% for gallery in galleries %}<option value="{{ gallery.id }}" {% if photo.gallery_id == gallery.id %}selected{% endif %}>{{ gallery.name }}</option>{% endfor %}
+        {% for gallery in galleries %}{% set cover = covers.get(gallery.id) %}<option value="{{ gallery.id }}" {% if cover and cover.id != photo.id %}data-cover="{{ cover.title or cover.original_name }}"{% endif %} {% if photo.gallery_id == gallery.id %}selected{% endif %}>{{ gallery.name }}</option>{% endfor %}
       </select>
     </label>
     {% set custom = photo.crop_ratio and photo.crop_ratio not in ratios %}
@@ -41,7 +41,12 @@
       <input name="crop_position" id="crop-position" type="range" min="0" max="1" step="any" value="{{ photo.crop_position }}">
     </label>
     <label class="check"><input type="checkbox" name="published" id="published" {% if photo.published %}checked{% endif %}> Published</label>
-    <p class="muted" id="needs-gallery" hidden>Only photos in a gallery can be published.</p>
+    <p class="muted" id="needs-gallery" hidden>Only photos in a gallery can be published or be a gallery preview.</p>
+    <label class="check"><input type="checkbox" name="cover" id="cover" {% if photo.cover %}checked{% endif %}> Preview picture of the gallery</label>
+    <label class="check"><input type="checkbox" name="wallpaper" id="wallpaper" {% if photo.wallpaper %}checked{% endif %}
+      {% if wallpaper and wallpaper.id != photo.id %}data-current="“{{ wallpaper.title or wallpaper.original_name }}”"
+      {% elif not wallpaper and wallpaper_file %}data-current="The file library/wallpaper.jpg"{% endif %}> Wallpaper of the home page</label>
+    <p class="muted" id="needs-publishing" hidden>Shown on the site once this photo is published.</p>
     <div class="row">
       {% if after %}<button name="then" value="next" class="primary">Save and next</button>{% endif %}
       <button name="then" value="stay">Save</button>

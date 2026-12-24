@@ -1,4 +1,5 @@
-"""From tags (version 1) to galleries (2), their descriptions (3), exposure (4) and crop (5)."""
+"""From tags (version 1) to galleries (2), their descriptions (3), exposure (4),
+crop (5) and chosen pictures (6)."""
 
 import re
 import sqlite3
@@ -30,7 +31,8 @@ CREATE INDEX photo_tags_by_tag ON photo_tags (tag_id);
 INSERT INTO tags VALUES (1, 'Berg', 'berg', 'berg'), (2, 'Reise 2', 'reise 2', 'reise-2');
 PRAGMA user_version = 1;
 """
-VERSION_4_PHOTOS = re.sub(r"  (crop_ratio|crop_position) .*\n", "", db.PHOTOS)
+VERSION_5_PHOTOS = re.sub(r"  (cover|wallpaper) .*\n|CREATE UNIQUE .*\n", "", db.PHOTOS)
+VERSION_4_PHOTOS = re.sub(r"  (crop_ratio|crop_position) .*\n", "", VERSION_5_PHOTOS)
 VERSION_3_PHOTOS = re.sub(
     r"  (exposure_time|aperture|iso|focal_length) .*\n", "", VERSION_4_PHOTOS
 )
@@ -180,4 +182,22 @@ def test_photos_stay_uncropped_when_the_crop_is_added(config):
     assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
     conn.close()
     assert (photo["iso"], photo["crop_ratio"], photo["crop_position"]) == ("200", None, 0.5)
+    assert (photo["cover"], photo["wallpaper"]) == (0, 0)
     assert (config.library / "gallery.db.v4.bak").exists()
+    assert (config.library / "gallery.db.v5.bak").exists()
+
+
+def test_upgraded_and_new_databases_are_equal(config, tmp_path):
+    config.library.mkdir()
+    raw = sqlite3.connect(config.database)
+    raw.executescript(db.GALLERIES + VERSION_5_PHOTOS + "PRAGMA user_version = 5;")
+    raw.close()
+
+    def shape(path):
+        conn = db.connect(path)
+        columns = {tuple(row)[1:5] for row in conn.execute("PRAGMA table_info(photos)")}
+        indexes = {tuple(row)[1:] for row in conn.execute("PRAGMA index_list(photos)")}
+        conn.close()
+        return columns, indexes
+
+    assert shape(config.database) == shape(tmp_path / "new.db")
