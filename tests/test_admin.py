@@ -141,6 +141,22 @@ def test_gallery_pages(client, photos, conn, config):
     assert db.list_galleries(conn) == [] and len(db.list_photos(conn)) == 3
 
 
+def test_order_of_galleries(client, conn):
+    first, second = db.create_gallery(conn, "Berg"), db.create_gallery(conn, "See")
+
+    def post(body, headers=LOCAL):
+        return client.post("/galleries/order", json=body, headers=headers).status_code
+
+    assert post({"ids": [second, first]}, {}) == 403
+    for invalid in (None, [], {}, {"ids": "1"}, {"ids": [str(first), second]}):
+        assert post(invalid) == 400
+    assert post({"ids": [first]}) == 409
+    assert [g["id"] for g in db.list_galleries(conn)] == [first, second]
+    assert post({"ids": [second, first]}) == 200
+    page = client.get("/galleries").text
+    assert page.index("Move See up") < page.index("Move Berg up")
+
+
 def test_upload_import_build_preview(client, conn, source, berg):
     upload = {"file": (io.BytesIO(jpeg(color="pink")), "x.jpg"), "gallery": berg}
     response = client.post("/import/file", data=upload, headers=LOCAL)

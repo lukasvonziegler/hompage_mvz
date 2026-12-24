@@ -11,7 +11,7 @@ from PIL import Image
 
 from . import images
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 EXPOSURE_COLUMNS = ("exposure_time", "aperture", "iso", "focal_length")
 
 GALLERIES = """
@@ -20,7 +20,8 @@ CREATE TABLE galleries (
   name        TEXT NOT NULL,
   name_key    TEXT NOT NULL UNIQUE,
   slug        TEXT NOT NULL UNIQUE,
-  description TEXT NOT NULL DEFAULT ''
+  description TEXT NOT NULL DEFAULT '',
+  position    INTEGER NOT NULL DEFAULT 0
 );
 """
 
@@ -87,7 +88,8 @@ DROP TABLE old_photos;
 
 SELECT_PHOTOS = (
     "SELECT photos.*, galleries.name AS gallery_name, galleries.slug AS gallery_slug,"
-    " galleries.description AS gallery_description"
+    " galleries.description AS gallery_description,"
+    " galleries.position AS gallery_position"
     " FROM photos LEFT JOIN galleries ON galleries.id = photos.gallery_id"
 )
 NEWEST_FIRST = "ORDER BY taken_at IS NULL, taken_at DESC, key"
@@ -106,6 +108,10 @@ class GalleryExists(Exception):
     def __init__(self, gallery: sqlite3.Row):
         super().__init__(gallery["name"])
         self.gallery = gallery
+
+
+class OutdatedOrder(ValueError):
+    """Galleries were added or deleted since the page was loaded."""
 
 
 class NoGallery(ValueError):
@@ -203,8 +209,22 @@ def _add_choices(conn: sqlite3.Connection, path: Path) -> None:
     conn.execute(ONE_WALLPAPER)
 
 
+def _add_gallery_order(conn: sqlite3.Connection, path: Path) -> None:
+    conn.execute("ALTER TABLE galleries ADD COLUMN position INTEGER NOT NULL DEFAULT 0")
+    _order_by_name(conn)
+
+
+def _order_by_name(conn: sqlite3.Connection) -> None:
+    """The order in which galleries were shown before it could be chosen."""
+    rows = conn.execute("SELECT id, name FROM galleries").fetchall()
+    _save_order(conn, [row[0] for row in sorted(rows, key=lambda row: slugify(row[1]))])
+
+
 # The step from each version to the next one.
-UPGRADES = {2: _add_gallery_description, 3: _add_exposure, 4: _add_crop, 5: _add_choices}
+UPGRADES = {
+    2: _add_gallery_description, 3: _add_exposure, 4: _add_crop, 5: _add_choices,
+    6: _add_gallery_order,
+}
 
 
 def _version(conn: sqlite3.Connection) -> int:
@@ -226,6 +246,7 @@ def migrate(path: Path) -> Path | None:
             f"BEGIN IMMEDIATE; {TAGS_TO_GALLERIES}"
             f" PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
         )
+        _order_by_name(conn)
         _fill_exposure(conn, path)
         return backup
     finally:
@@ -363,20 +384,40 @@ def find_gallery(conn, name: str):
 
 
 def list_galleries(conn):
+    """In the order chosen by the user."""
     rows = conn.execute(
         "SELECT galleries.*, COUNT(photos.id) AS photos,"
         " COALESCE(SUM(photos.published), 0) AS published FROM galleries"
         " LEFT JOIN photos ON photos.gallery_id = galleries.id GROUP BY galleries.id"
     ).fetchall()
-    return sorted(rows, key=lambda gallery: slugify(gallery["name"]))
+    return sorted(rows, key=lambda row: (row["position"], slugify(row["name"])))
+
+
+def _save_order(conn, gallery_ids: Iterable[int]) -> None:
+    conn.executemany(
+        "UPDATE galleries SET position = ? WHERE id = ?",
+        [(position, gallery_id) for position, gallery_id in enumerate(gallery_ids, 1)],
+    )
+
+
+def order_galleries(conn, gallery_ids: list[int]) -> None:
+    """Save a new order, which must contain every gallery once."""
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        existing = [row[0] for row in conn.execute("SELECT id FROM galleries")]
+        if sorted(gallery_ids) != sorted(existing):
+            raise OutdatedOrder("The galleries have changed. Reload the page.")
+        _save_order(conn, gallery_ids)
 
 
 def create_gallery(conn, name: str) -> int:
+    """New galleries go to the end."""
     if existing := find_gallery(conn, name):
         raise GalleryExists(existing)
     with conn:
         return conn.execute(
-            "INSERT INTO galleries (name, name_key, slug) VALUES (?, ?, ?)",
+            "INSERT INTO galleries (name, name_key, slug, position)"
+            " VALUES (?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM galleries))",
             (clean_name(name), name_key(name), _free_slug(conn, name)),
         ).lastrowid
 

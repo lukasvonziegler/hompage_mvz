@@ -265,6 +265,18 @@ def create_app(config: Config) -> Flask:
         library.arrange_originals(conn(), config)
         return redirect(url_for("show_galleries"))
 
+    @app.post("/galleries/order")
+    def order_galleries():
+        body = request.get_json(silent=True)
+        ids = body.get("ids") if isinstance(body, dict) else None
+        if not isinstance(ids, list) or not all(type(i) is int for i in ids):
+            abort(400, "Invalid request")
+        try:
+            db.order_galleries(conn(), ids)
+        except db.OutdatedOrder as error:
+            abort(409, str(error))
+        return jsonify(ok=True)
+
     @app.post("/galleries/<int:gallery_id>/rename")
     def rename_gallery(gallery_id):
         source = chosen_gallery(gallery_id)
