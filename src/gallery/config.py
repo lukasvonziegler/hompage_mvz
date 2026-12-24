@@ -12,7 +12,7 @@ IMAGE_SIZES = (400, 800, 1600, 2400)
 WEBP_QUALITY = 80
 # Increase whenever IMAGE_SIZES, WEBP_QUALITY or the image processing changes,
 # so that all images get new names and browsers never show outdated ones.
-IMAGE_RECIPE = 1
+IMAGE_RECIPE = 2
 
 THUMB_SIZE = 480
 

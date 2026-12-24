@@ -48,9 +48,16 @@ button:disabled { opacity: .45; cursor: default; }
 .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .detail { display: grid; grid-template-columns: minmax(0, 1fr) 21rem; gap: 1.5rem; margin-top: 1rem; }
-.detail > img { width: 100%; height: auto; max-height: 82vh; object-fit: contain; object-position: top; }
+/* Exactly as large as the photo, so that the crop box can be placed in per cent. */
+.frame { position: relative; align-self: start; width: min(100%, 82vh * var(--ratio)); overflow: hidden; }
+.frame img { display: block; width: 100%; height: auto; }
+/* White box around the published part; its shadow darkens the rest. */
+#crop { position: absolute; border: 2px solid #fff; box-shadow: 0 0 0 200vmax #000a; cursor: move; touch-action: none; }
 .detail form { display: grid; gap: .9rem; align-content: start; }
 .detail label:not(.check) { display: grid; gap: .25rem; }
+#custom-ratio { flex-wrap: nowrap; }
+#custom-ratio input { width: 100%; min-width: 0; }
+#crop-position { width: 100%; padding: 0; }
 .detail dl { display: grid; grid-template-columns: auto 1fr; gap: .2rem .9rem; margin: 0; font-size: .9rem; }
 dd { margin: 0; overflow-wrap: anywhere; }
 

@@ -1,3 +1,4 @@
+import io
 import json
 
 import pytest
@@ -185,3 +186,49 @@ def test_wallpaper(conn, config):
     result = builder.build(conn, config)
     assert [name for name, _ in result.failed] == ["wallpaper.jpg"]
     assert "<img" not in home.read_text()
+
+
+@pytest.mark.parametrize("size, ratio, position, expected", [
+    ((300, 200), None, 0.5, None),
+    ((300, 200), "3:2", 0.5, None),
+    ((301, 200), "3:2", 0.5, (0, 0, 300, 200)),
+    ((400, 200), "3:4", 0, (0, 0, 150, 200)),
+    ((400, 200), "3:4", 1, (250, 0, 400, 200)),
+    ((200, 400), "4:3", 0.5, (0, 125, 200, 275)),
+    ((400, 200), "4:0.5", 0.5, (0, 75, 400, 125)),
+    ((10, 10), "20:1", 1, (0, 9, 10, 10)),
+])
+def test_crop_box(size, ratio, position, expected):
+    assert images.crop_box(*size, ratio, position) == expected
+
+
+def test_crop_replaces_the_whole_photo_on_the_site(conn, config):
+    picture = Image.new("RGB", (900, 600), "red")
+    picture.paste("blue", (450, 0, 900, 600))
+    buffer = io.BytesIO()
+    # Stored on its side, so the crop must apply to the upright photo.
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    picture.rotate(90, expand=True).save(buffer, "JPEG", exif=exif)
+    library.import_bytes(conn, config, buffer.getvalue(), "a.jpg", db.create_gallery(conn, "Alle"))
+    photo = db.list_photos(conn)[0]
+    assert (photo["width"], photo["height"]) == (900, 600)
+    db.set_published(conn, [photo["id"]], True)
+
+    def build(ratio, position):
+        with conn:
+            conn.execute("UPDATE photos SET crop_ratio = ?, crop_position = ?", (ratio, position))
+        builder.build(conn, config)
+        exported = json.loads((config.dist / "photos.json").read_text())["photos"][0]
+        names = {entry["src"].removeprefix("img/") for entry in exported["images"]}
+        assert {path.name for path in (config.dist / "img").iterdir()} == names  # no old ones
+        with Image.open(config.dist / exported["images"][-1]["src"]) as image:
+            assert image.size == (exported["width"], exported["height"])
+            return image.size, image.convert("RGB").getpixel((image.width // 2, 300))
+
+    assert build(None, 0.5)[0] == (900, 600)
+    size, (red, _, blue) = build("3:4", 0)
+    assert size == (450, 600) and red > 200 and blue < 50
+    size, (red, _, blue) = build("3:4", 1)
+    assert size == (450, 600) and blue > 200 and red < 50
+    assert build(None, 0.5)[0] == (900, 600)

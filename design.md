@@ -1,7 +1,7 @@
 # Design: photo gallery
 
 Status: MVP implemented; tags replaced by galleries, awaiting feedback.
-Last updated 2026-12-23.
+Last updated 2026-12-24.
 
 ## 1. Goal
 
@@ -34,6 +34,8 @@ automatic tagging, multiple languages.
 | Dependencies | Flask, Pillow; pytest for development | Little to maintain |
 | Frontend | Plain HTML, CSS, JS; no npm, no CDN, no external fonts | Works for years, no third-party requests |
 | Look | Like a photo book on black: black wall, soft white ink, pale heather as the only accent, Baskerville or a similar system serif, large and small plates with wide margins | Photos are the focus; a faint line inside each picture keeps an edge on dark ones |
+| Photo format | Native unless a crop is chosen: 4:3, 3:2, 3:4 or a custom ratio; stored as numbers, applied by the build | Originals stay untouched, a crop can be changed at any time |
+| Gallery layout | Fixed cycle if all photos are 4:3 (the usual format of new photos), otherwise a solver in the browser | Every photo is shown whole, and mixed shapes look like the fixed cycle |
 | Public language | German, Swiss spelling (`ss`, never `ß`) | |
 | Admin, code, docs language | English | |
 | Shown to visitors | Title, description, date, camera, lens, exposure time, aperture, ISO, focal length, gallery and its description | File name and time of day are never exported |
@@ -45,7 +47,8 @@ automatic tagging, multiple languages.
 
 `example_data/` holds 205 JPEGs, 1.7 GB, 3.5–26 megapixels.
 
-- All landscape, nearly all 3:2. Portraits must still display properly.
+- All landscape, nearly all 3:2. New photos will mostly be 4:3, with some
+  portraits and panoramas.
 - 14 photos have no capture date.
 - No titles, descriptions or keywords.
 - 162 use an sRGB profile, 34 have no profile, 8 Adobe RGB, 1 Nikon sRGB.
@@ -67,7 +70,7 @@ src/gallery/
   builder.py     generate dist/
   cli.py         commands
   admin/         Flask app, templates, static files
-site/            public index.html, galerien.html, style.css, app.js
+site/            public index.html, galerien.html, style.css, app.js, layout.js
 tests/
 example_data/    not in git
 library/         not in git, THE FOLDER TO BACK UP
@@ -103,6 +106,8 @@ CREATE TABLE photos (
   aperture      TEXT,                   -- f/6.3
   iso           TEXT,                   -- 200
   focal_length  TEXT,                   -- 100 mm
+  crop_ratio    TEXT,                   -- width:height as in 4:3, NULL for native
+  crop_position REAL NOT NULL DEFAULT 0.5,  -- 0 left or top, 1 right or bottom
   CHECK (published = 0 OR gallery_id IS NOT NULL)
 );
 
@@ -129,6 +134,8 @@ CREATE TABLE galleries (
   start, after a backup to `gallery.db.v2.bak`.
 - Version 4 added exposure time, aperture, ISO and focal length in the same way
   (`gallery.db.v3.bak`), and reads them from the originals of existing photos.
+- Version 5 added the crop in the same way (`gallery.db.v4.bak`). Existing photos
+  stay native.
 - Default journal mode, not WAL: the folder may be shared between macOS and a
   Linux sandbox, where WAL is unreliable.
 
@@ -167,6 +174,9 @@ Runs at `http://127.0.0.1:5050` (macOS uses port 5000 for AirPlay).
 **Photo**
 - Large view; edit title, description, date, gallery and status.
 - Previous/next within the current filter, also by keyboard.
+- Format: native, 4:3, 3:2, 3:4 or custom (two numbers, at most 20:1). A white box
+  shows the published part and the rest is darkened. The crop is as large as
+  possible; dragging the box or a slider moves it.
 
 **Galleries**
 - Create, rename, describe, merge, delete; shows photo counts and the folder.
@@ -191,11 +201,12 @@ Runs at `http://127.0.0.1:5050` (macOS uses port 5000 for AirPlay).
 ## 8. Build
 
 **Images**
-- Apply orientation, convert to sRGB (no profile is treated as sRGB), resize,
+- Apply orientation, convert to sRGB (no profile is treated as sRGB), crop, resize,
   save as WebP at quality 80 without any metadata.
 - Never enlarge. A photo smaller than a target size gets one final version at
   its own size.
-- Name: `img/<key>-r<recipe>-<size>.webp`. The recipe number goes up whenever
+- Name: `img/<key>-r<recipe>-<size>.webp`, with `-c<left>x<top>x<right>x<bottom>`
+  before the size if cropped. The recipe number goes up whenever
   size or quality settings change, so browsers never show outdated files.
 - Only missing files are rendered, several at a time.
 - Measured on 11 example photos: 19 / 65 / 224 / 430 KB on average, so about
@@ -225,11 +236,12 @@ has a plain background.
     "gallery": "voegel",
     "width": 5472,
     "height": 3648,
-    "images": [{ "src": "img/3fa91c0b77de-r1-400.webp", "width": 400 }]
+    "images": [{ "src": "img/3fa91c0b77de-r2-400.webp", "width": 400 }]
   }]
 }
 ```
 
+- `width` and `height` are those of the cropped photo.
 - Fields are listed explicitly in code, so new database columns are never
   published by accident. File name and time of day stay local.
 - Galleries without a published photo are left out.
@@ -249,11 +261,19 @@ a subfolder. The header has the tabs **Home** and **Galerien**.
   Needs no JavaScript.
 - **Galleries** (`galerien.html`): sorted by name, each with cover (its newest
   photo), name and photo count. Large and small covers alternate sides.
-- **Gallery** (`?galerie=voegel`): name, description, photo count, then 3:2 tiles
-  with lazy loading and `srcset`. The layout repeats every twelve photos: a large
-  plate with two small ones, three, the reverse, three. On phones: one across,
-  then two. `app.js` knows the large places only to choose `sizes`; change both
-  together. Portraits are shown whole on black inside a thin frame.
+- **Gallery** (`?galerie=voegel`): name, description, photo count, then the photos
+  with lazy loading and `srcset`, each in its own shape and in order.
+- **Layout of a gallery** (`layout.js`): the page is a pile of blocks whose outer
+  edges line up. If all photos are 4:3, a fixed cycle repeats every twelve
+  photos: a large plate with two small ones, three, the reverse, three. On
+  phones: one across, then two. Otherwise a solver chooses among rows of up to
+  five photos and large plates with one to three rows beside them. It compares
+  the areas with those of the fixed cycle, gives panoramas more and portraits
+  less height, avoids repeating a block, and lets large plates change sides.
+  With 4:3 photos it arrives at the fixed cycle by itself. Calculated in the
+  browser, again whenever the width changes; about 30 ms for 300 photos.
+- **Covers** in the list of galleries stay 4:3 windows, as their text needs an
+  even line: panoramas fill them, portraits are shown whole inside a thin frame.
 - **Full view** (`&foto=<key>`): `<dialog>` with title, description, date
   (`14. Juli 2017`), camera, lens and exposure. Arrow keys, Escape, buttons and swiping, within the gallery.
   In wide windows text and buttons stand in a column beside the photo, otherwise
@@ -300,7 +320,7 @@ Automated tests use small generated images and a temporary library, never
 - Migration: nothing lost, backup made, failure changes nothing
 - Build: drafts and private fields never in `dist/`, no metadata in images,
   Adobe RGB converted, no enlarging, second build renders nothing, unpublished
-  photos disappear, unrelated files are not deleted
+  photos disappear, unrelated files are not deleted, crops replace the whole photo
 - Admin: foreign `Host` and `Origin` rejected
 
 The public site and GUI are also checked in a browser at desktop and phone size.

@@ -11,6 +11,9 @@ from .config import IMAGE_SIZES, THUMB_SIZE, WEBP_QUALITY
 
 SRGB = ImageCms.createProfile("sRGB")
 
+# Widest and narrowest crop. Beyond it a photo is only a line.
+MAX_RATIO = 20
+
 EXIF_SUB_IFD = 0x8769
 EXIF_TAKEN_AT = 0x9003
 EXIF_CAMERA = 0x0110
@@ -103,6 +106,40 @@ def to_srgb(image: Image.Image) -> Image.Image:
     image = image.convert("RGB")
     image.info = {}
     return image
+
+
+def parse_ratio(width: str, height: str) -> str:
+    """Two entered numbers as stored in the database: 16:9 or 2.35:1."""
+    try:
+        numbers = float(width), float(height)
+    except ValueError:
+        raise ValueError("Enter two numbers for the custom ratio") from None
+    if not all(0.01 <= number <= 10000 for number in numbers):
+        raise ValueError("The numbers of a ratio must be between 0.01 and 10000")
+    if not 1 / MAX_RATIO <= numbers[0] / numbers[1] <= MAX_RATIO:
+        raise ValueError(f"A ratio can be at most {MAX_RATIO}:1 or 1:{MAX_RATIO}")
+    return ":".join(f"{number:.6g}" for number in numbers)
+
+
+def crop_box(
+    width: int, height: int, ratio: str | None, position: float
+) -> tuple[int, int, int, int] | None:
+    """The largest part of a photo with this ratio: left, top, right, bottom.
+
+    It fills one side of the photo, so one number places it along the other:
+    0 is left or top, 0.5 the middle, 1 right or bottom. None if nothing is cut
+    off. photo.js draws the same box in the admin GUI.
+    """
+    if not ratio:
+        return None
+    across, down = map(float, ratio.split(":"))
+    new_width = max(1, min(width, round(height * across / down)))
+    new_height = max(1, min(height, round(width * down / across)))
+    if (new_width, new_height) == (width, height):
+        return None
+    left = round((width - new_width) * position)
+    top = round((height - new_height) * position)
+    return left, top, left + new_width, top + new_height
 
 
 def target_sizes(width: int, height: int) -> list[int]:
