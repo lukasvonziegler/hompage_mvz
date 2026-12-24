@@ -173,8 +173,10 @@ def _about_tag(files: list[dict], width: int, height: int) -> str:
 def _export(photos) -> dict:
     """Public data. Fields are listed one by one so nothing leaks by accident."""
     used = {}
+    positions = {}
     exported = []
     for photo in photos:
+        positions[photo["gallery_slug"]] = photo["gallery_position"]
         gallery = used.setdefault(photo["gallery_slug"], {
             "slug": photo["gallery_slug"],
             "name": photo["gallery_name"],
@@ -207,7 +209,7 @@ def _export(photos) -> dict:
             ],
         })
     return {
-        "galleries": [used[slug] for slug in sorted(used)],
+        "galleries": [used[slug] for slug in sorted(used, key=lambda slug: (positions[slug], slug))],
         "photos": exported,
     }
 

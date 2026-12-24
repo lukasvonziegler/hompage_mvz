@@ -1,5 +1,5 @@
 """From tags (version 1) to galleries (2), their descriptions (3), exposure (4),
-crop (5) and chosen pictures (6)."""
+crop (5), chosen pictures (6) and the order of galleries (7)."""
 
 import re
 import sqlite3
@@ -31,6 +31,12 @@ CREATE INDEX photo_tags_by_tag ON photo_tags (tag_id);
 INSERT INTO tags VALUES (1, 'Berg', 'berg', 'berg'), (2, 'Reise 2', 'reise 2', 'reise-2');
 PRAGMA user_version = 1;
 """
+VERSION_6_GALLERIES = db.GALLERIES.replace(
+    ",\n  position    INTEGER NOT NULL DEFAULT 0", ""
+)
+VERSION_2_GALLERIES = VERSION_6_GALLERIES.replace(
+    ",\n  description TEXT NOT NULL DEFAULT ''", ""
+)
 VERSION_5_PHOTOS = re.sub(r"  (cover|wallpaper) .*\n|CREATE UNIQUE .*\n", "", db.PHOTOS)
 VERSION_4_PHOTOS = re.sub(r"  (crop_ratio|crop_position) .*\n", "", VERSION_5_PHOTOS)
 VERSION_3_PHOTOS = re.sub(
@@ -81,6 +87,9 @@ def test_migration(old, config, capsys):
     for photo in photos:
         path = library.original_path(config, photo)
         assert path.read_text() == str(photo["id"])
+    assert [(g["name"], g["position"]) for g in db.list_galleries(conn)] == [
+        ("Berg", 1), ("Reise 2", 2)
+    ]
     assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
     assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     conn.close()
@@ -111,7 +120,7 @@ def test_description_column_is_added_with_a_backup(config):
     config.library.mkdir()
     raw = sqlite3.connect(config.database)
     raw.executescript(
-        db.GALLERIES.replace(",\n  description TEXT NOT NULL DEFAULT ''", "") + VERSION_3_PHOTOS
+        VERSION_2_GALLERIES + VERSION_3_PHOTOS
         + "INSERT INTO galleries VALUES (1, 'Berg', 'berg', 'berg');"
         "INSERT INTO photos (sha256, key, original_name, width, height, gallery_id,"
         " published, imported_at) VALUES ('h', 'k', 'a.jpg', 3, 2, 1, 1, '2021');"
@@ -137,7 +146,7 @@ def test_description_column_is_added_with_a_backup(config):
 def test_exposure_is_read_from_the_originals(config):
     config.create_library()
     raw = sqlite3.connect(config.database)
-    raw.executescript(db.GALLERIES + VERSION_3_PHOTOS + "PRAGMA user_version = 3;")
+    raw.executescript(VERSION_6_GALLERIES + VERSION_3_PHOTOS + "PRAGMA user_version = 3;")
     raw.execute("INSERT INTO galleries VALUES (1, 'Berg', 'berg', 'berg', '')")
     raw.executemany(
         "INSERT INTO photos (sha256, key, original_name, title, width, height,"
@@ -172,7 +181,7 @@ def test_photos_stay_uncropped_when_the_crop_is_added(config):
     config.library.mkdir()
     raw = sqlite3.connect(config.database)
     raw.executescript(
-        db.GALLERIES + VERSION_4_PHOTOS
+        VERSION_6_GALLERIES + VERSION_4_PHOTOS
         + "INSERT INTO photos (sha256, key, original_name, width, height, iso, imported_at)"
         " VALUES ('h', 'k', 'a.jpg', 3, 2, '200', '2021'); PRAGMA user_version = 4;"
     )
@@ -187,15 +196,39 @@ def test_photos_stay_uncropped_when_the_crop_is_added(config):
     assert (config.library / "gallery.db.v5.bak").exists()
 
 
+def test_order_starts_by_name_with_a_backup(config):
+    config.library.mkdir()
+    raw = sqlite3.connect(config.database)
+    raw.executescript(VERSION_6_GALLERIES + db.PHOTOS + "PRAGMA user_version = 6;")
+    raw.executemany(
+        "INSERT INTO galleries VALUES (?1, ?2, ?2, ?2, 'D')",
+        [(1, "Zug"), (2, "Österreich"), (3, "Berg")],
+    )
+    raw.commit()
+    raw.close()
+    conn = db.connect(config.database)
+    assert [(g["name"], g["position"], g["description"]) for g in db.list_galleries(conn)] == [
+        ("Berg", 1, "D"), ("Österreich", 2, "D"), ("Zug", 3, "D")
+    ]
+    conn.close()
+    backup = sqlite3.connect(config.library / "gallery.db.v6.bak")
+    assert backup.execute("PRAGMA user_version").fetchone()[0] == 6
+    assert backup.execute("SELECT COUNT(*) FROM galleries").fetchone()[0] == 3
+    backup.close()
+
+
 def test_upgraded_and_new_databases_are_equal(config, tmp_path):
     config.library.mkdir()
     raw = sqlite3.connect(config.database)
-    raw.executescript(db.GALLERIES + VERSION_5_PHOTOS + "PRAGMA user_version = 5;")
+    raw.executescript(VERSION_6_GALLERIES + VERSION_5_PHOTOS + "PRAGMA user_version = 5;")
     raw.close()
 
     def shape(path):
         conn = db.connect(path)
-        columns = {tuple(row)[1:5] for row in conn.execute("PRAGMA table_info(photos)")}
+        columns = {
+            (table, *tuple(row)[1:5]) for table in ("photos", "galleries")
+            for row in conn.execute(f"PRAGMA table_info({table})")
+        }
         indexes = {tuple(row)[1:] for row in conn.execute("PRAGMA index_list(photos)")}
         conn.close()
         return columns, indexes

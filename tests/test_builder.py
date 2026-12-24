@@ -51,6 +51,18 @@ def test_drafts_and_private_fields_stay_local(conn, config):
         assert private not in text
 
 
+def test_galleries_are_in_the_chosen_order(conn, config):
+    ids = [
+        add(conn, config, f"{name}.jpg", color=color, gallery=name, published=name != "Entwurf")
+        ["gallery_id"]
+        for name, color in (("Berg", "red"), ("Entwurf", "green"), ("See", "blue"), ("Tal", "pink"))
+    ]
+    db.order_galleries(conn, [ids[3], ids[1], ids[0], ids[2]])
+    builder.build(conn, config)
+    data = json.loads((config.dist / "photos.json").read_text())
+    assert [gallery["name"] for gallery in data["galleries"]] == ["Tal", "Berg", "See"]
+
+
 def test_images_carry_no_metadata(conn, config):
     add(conn, config, "a.jpg", taken="2017:07:14 10:20:30", camera="Cam",
         icc=ImageCms.ImageCmsProfile(images.SRGB).tobytes())

@@ -38,6 +38,28 @@ def test_slugs_are_unique_and_safe_folder_names(conn):
     ]
 
 
+def test_order_is_chosen_by_the_user(conn):
+    def names():
+        return "".join(g["name"] for g in db.list_galleries(conn))
+
+    c, a, b = (db.create_gallery(conn, name) for name in "CAB")
+    assert names() == "CAB"
+    db.order_galleries(conn, [b, c, a])
+    assert names() == "BCA"
+    for wrong in ([b, c], [b, c, a, 999], [a, a, b, c], [a, a, b], []):
+        with pytest.raises(db.OutdatedOrder):
+            db.order_galleries(conn, wrong)
+    assert names() == "BCA"
+    db.rename_gallery(conn, c, "X")
+    db.create_gallery(conn, "D")
+    assert names() == "BXAD"
+    db.merge_galleries(conn, b, a)
+    assert names() == "XAD"
+    db.delete_gallery(conn, a)
+    db.create_gallery(conn, "A")
+    assert names() == "XDA"
+
+
 def test_folders_follow_the_galleries(conn, config, ids):
     berg = db.create_gallery(conn, "Berg")
     see = db.create_gallery(conn, "See")

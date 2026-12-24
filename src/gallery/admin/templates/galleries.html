@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Galleries{% endblock %}
+{% block head %}<script src="{{ url_for('static', filename='galleries.js') }}" defer></script>{% endblock %}
 {% block main %}
 {% if existing %}
 <section class="notice" role="alert">“{{ existing.name }}” already exists.</section>
@@ -19,12 +20,19 @@
   <button class="primary">Create</button>
 </form>
 {% if galleries %}
+<p id="order-error" class="error" role="alert"></p>
 <div class="scroll">
-<table>
-  <thead><tr><th>Name</th><th>Photos</th><th>Published</th><th>Folder</th><th>Merge into</th><th></th></tr></thead>
-  <tbody>
+<table id="galleries">
+  <thead><tr><th>Order</th><th>Name</th><th>Photos</th><th>Published</th><th>Folder</th><th>Merge into</th><th></th></tr></thead>
   {% for gallery in galleries %}
+  <tbody data-id="{{ gallery.id }}">
   <tr class="main">
+    <td>
+      <div class="row order">
+        <button type="button" data-move="up" aria-label="Move {{ gallery.name }} up" title="Move up" {% if loop.first %}disabled{% endif %}>↑</button>
+        <button type="button" data-move="down" aria-label="Move {{ gallery.name }} down" title="Move down" {% if loop.last %}disabled{% endif %}>↓</button>
+      </div>
+    </td>
     <td>
       <form method="post" action="{{ url_for('rename_gallery', gallery_id=gallery.id) }}" class="row">
         <input name="name" value="{{ gallery.name }}" required aria-label="Name of {{ gallery.name }}">
@@ -52,6 +60,7 @@
     </td>
   </tr>
   <tr>
+    <td></td>
     <td colspan="6">
       <form method="post" action="{{ url_for('describe_gallery', gallery_id=gallery.id) }}" class="row">
         <textarea class="grow" name="description" rows="2" placeholder="Description, optional. Shown to visitors." aria-label="Description of {{ gallery.name }}">{{ gallery.description }}</textarea>
@@ -59,11 +68,11 @@
       </form>
     </td>
   </tr>
-  {% endfor %}
   </tbody>
+  {% endfor %}
 </table>
 </div>
-<p class="muted">Galleries appear on the website once they contain a published photo. Renaming also changes the folder and the web address.</p>
+<p class="muted">The website shows the galleries in this order after the next build. They appear there once they contain a published photo. Renaming also changes the folder and the web address.</p>
 {% else %}
 <p>No galleries yet.</p>
 {% endif %}

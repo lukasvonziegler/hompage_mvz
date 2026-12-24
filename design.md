@@ -20,7 +20,7 @@ photos → import → library/ (originals + SQLite) → build → dist/ → [lat
 
 ### Not in the MVP
 
-Deployment, logins, comments, map, manual sorting, RAW/HEIC files,
+Deployment, logins, comments, map, manual sorting of photos, RAW/HEIC files,
 automatic tagging, multiple languages.
 
 ## 2. Decisions
@@ -43,6 +43,7 @@ automatic tagging, multiple languages.
 | Shown to visitors | Title, description, date, camera, lens, exposure time, aperture, ISO, focal length, gallery and its description | File name and time of day are never exported |
 | Grouping | Each photo is in one gallery or none; no tags | Simple to understand, and matches folders |
 | Publishing | Needs a gallery *and* the status "published" | A gallery can be prepared before it goes online |
+| Order of galleries | Chosen by the user with arrow buttons | Simple, and works by keyboard and touch |
 | Folders in `originals/` | Follow the galleries; the database decides | Collection stays readable without this program |
 
 ## 3. Example data
@@ -122,7 +123,8 @@ CREATE TABLE galleries (
   name TEXT NOT NULL,                   -- as displayed
   name_key TEXT NOT NULL UNIQUE,        -- normalised and casefolded
   slug TEXT NOT NULL UNIQUE,            -- for URLs and folders
-  description TEXT NOT NULL DEFAULT ''
+  description TEXT NOT NULL DEFAULT '',
+  position INTEGER NOT NULL DEFAULT 0   -- order on the website and in menus
 );
 ```
 
@@ -143,6 +145,8 @@ CREATE TABLE galleries (
 - Version 5 added the crop in the same way (`gallery.db.v4.bak`). Existing photos
   stay native.
 - Version 6 added cover and wallpaper in the same way (`gallery.db.v5.bak`).
+- Version 7 added the order of the galleries in the same way (`gallery.db.v6.bak`).
+  It starts in the order of the names, as before.
 - A cover that moves to another gallery is no longer a cover.
 - Default journal mode, not WAL: the folder may be shared between macOS and a
   Linux sandbox, where WAL is unreliable.
@@ -192,7 +196,10 @@ Runs at `http://127.0.0.1:5050` (macOS uses port 5000 for AirPlay).
 
 **Galleries**
 - Create, rename, describe, merge, delete; shows photo counts and the folder.
-- When merging, the target keeps its description and cover; if missing, it gets
+- Arrow buttons move a gallery up or down. This is saved at once, without
+  reloading the page. If galleries were added or deleted meanwhile, nothing is
+  saved and a message asks to reload. New galleries go to the end.
+- When merging, the target keeps its place, description and cover; if missing, it gets
   those of the other one.
 - Renaming to an existing name offers to merge.
 - Deleting keeps the photos, as drafts without a gallery.
@@ -262,8 +269,9 @@ the About page. Without the file the page shows only the text.
 - Fields are listed explicitly in code, so new database columns are never
   published by accident. File name and time of day stay local.
 - `cover` is the key of the chosen published photo, or null for the newest one.
-- Galleries without a published photo are left out.
-- Order: newest first, undated last, then by key so the order is stable.
+- Galleries without a published photo are left out. The others are in the order
+  chosen in the admin GUI; the position itself is not exported.
+- Order of photos: newest first, undated last, then by key so the order is stable.
 
 **Writing `dist/`**
 - Images first, then JSON and HTML, each through a temporary file and rename.
@@ -280,7 +288,7 @@ a subfolder. The header has the tabs **Home**, **Galerien** and
   Needs no JavaScript.
 - **About** (`ueber-mich.html`): one picture with heading and text beside it, on phones
   below each other. Not connected to the database. Needs no JavaScript.
-- **Galleries** (`galerien.html`): sorted by name, each with cover (the chosen
+- **Galleries** (`galerien.html`): in the chosen order, each with cover (the chosen
   photo or the newest), name and photo count. Large and small covers alternate sides.
 - **Gallery** (`?galerie=voegel`): name, description, photo count, then the photos
   with lazy loading and `srcset`, each in its own shape and in order.
@@ -338,7 +346,7 @@ Automated tests use small generated images and a temporary library, never
 `library/` or `example_data/`. They cover:
 
 - Import: duplicates, damaged files, missing dates, source files unchanged
-- Galleries: umlauts and case, rename, merge, delete, folders follow, interrupted
+- Galleries: umlauts and case, order, rename, merge, delete, folders follow, interrupted
   moves are finished
 - Migration: nothing lost, backup made, failure changes nothing
 - Build: drafts and private fields never in `dist/`, no metadata in images,

@@ -370,7 +370,6 @@ async function start() {
     $("status").textContent = "Die Fotos konnten nicht geladen werden. Bitte lade die Seite neu.";
     return;
   }
-  galleries.sort((a, b) => a.name.localeCompare(b.name, "de"));
   const spreads = [];
   for (let i = 0; i < galleries.length; i += 2) spreads.push(createSpread(galleries.slice(i, i + 2), i / 2));
   $("galleries").replaceChildren(...spreads);
