@@ -40,6 +40,21 @@ function arrangePhotos(ratios, { width, columnGap, rowGap, phone }) {
   return { height: Math.max(0, top - rowGap), tiles };
 }
 
+// --- Covers in the list of galleries ---
+
+// Shares of the page width for a large and a small cover side by side, or for a
+// large one alone (small is undefined). The large one gets about four times the
+// area of the small one, and neither gets higher than half the page width.
+function coverShares(large, small) {
+  const limit = (ratio) => Math.min(1, 0.515 * ratio); // a little more than half, as the gap is not part of it
+  if (small === undefined) return [limit(large)];
+  const factor = 2.09 * Math.sqrt(large / small); // two thirds and one third if both are 4:3
+  let first = Math.min(factor / (1 + factor), limit(large));
+  const second = Math.min(1 - first, limit(small));
+  first = Math.min(1 - second, limit(large));
+  return [first, second];
+}
+
 // --- 4:3 only ---
 
 // Large plate with two small ones, three, the reverse, three. On phones: one across, then two.

@@ -285,8 +285,10 @@ a subfolder. The header has the tabs **Home** and **Galerien**.
   less height, avoids repeating a block, and lets large plates change sides.
   With 4:3 photos it arrives at the fixed cycle by itself. Calculated in the
   browser, again whenever the width changes; about 30 ms for 300 photos.
-- **Covers** in the list of galleries stay 4:3 windows, as their text needs an
-  even line: panoramas fill them, portraits are shown whole inside a thin frame.
+- **Covers** in the list of galleries keep their own shape too. They stand in
+  pairs on a common base line, a large and a small one (about 4:1 in area),
+  filling the width. No cover is higher than half the page width, so two
+  portraits leave some space between them. On phones: one below the other.
 - **Full view** (`&foto=<key>`): `<dialog>` with title, description, date
   (`14. Juli 2017`), camera, lens and exposure. Arrow keys, Escape, buttons and swiping, within the gallery.
   In wide windows text and buttons stand in a column beside the photo, otherwise
