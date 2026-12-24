@@ -45,7 +45,7 @@
     <label class="check"><input type="checkbox" name="cover" id="cover" {% if photo.cover %}checked{% endif %}> Preview picture of the gallery</label>
     <label class="check"><input type="checkbox" name="wallpaper" id="wallpaper" {% if photo.wallpaper %}checked{% endif %}
       {% if wallpaper and wallpaper.id != photo.id %}data-current="“{{ wallpaper.title or wallpaper.original_name }}”"
-      {% elif not wallpaper and wallpaper_file %}data-current="The file library/wallpaper.jpg"{% endif %}> Wallpaper of the home page</label>
+      {% elif not wallpaper and wallpaper_file %}data-current="The file assets/wallpaper.jpg"{% endif %}> Wallpaper of the home page</label>
     <p class="muted" id="needs-publishing" hidden>Shown on the site once this photo is published.</p>
     <div class="row">
       {% if after %}<button name="then" value="next" class="primary">Save and next</button>{% endif %}

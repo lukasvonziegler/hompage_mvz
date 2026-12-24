@@ -206,7 +206,7 @@ def test_choosing_preview_and_wallpaper(client, photos, conn, config, berg):
 
     assert "data-c" not in page(first)  # nothing to replace
     config.wallpaper.write_bytes(b"x")
-    assert "The file library/wallpaper.jpg" in page(first)
+    assert "The file assets/wallpaper.jpg" in page(first)
     both = {"cover": "on", "wallpaper": "on"}
     assert save(first, gallery=berg, **both) == {(first["id"], 1, 1)}
     assert "data-c" not in page(first)

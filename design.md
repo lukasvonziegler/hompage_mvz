@@ -35,7 +35,8 @@ automatic tagging, multiple languages.
 | Frontend | Plain HTML, CSS, JS; no npm, no CDN, no external fonts | Works for years, no third-party requests |
 | Look | Like a photo book on black: black wall, soft white ink, pale heather as the only accent, Baskerville or a similar system serif, large and small plates with wide margins | Photos are the focus; a faint line inside each picture keeps an edge on dark ones |
 | Photo format | Native unless a crop is chosen: 4:3, 3:2, 3:4 or a custom ratio; stored as numbers, applied by the build | Originals stay untouched, a crop can be changed at any time |
-| Preview and wallpaper | Chosen on the photo page, one per gallery and one for the site, stored in the database | Replacing asks first; `wallpaper.jpg` is kept as the fallback |
+| Preview and wallpaper | Chosen on the photo page, one per gallery and one for the site, stored in the database | Replacing asks first; `assets/wallpaper.jpg` is the fallback |
+| Pictures of the site itself | `assets/`, in git: default wallpaper and About picture, paths in `config.py` | They are part of the site, not of the photo collection |
 | Gallery layout | Fixed cycle if all photos are 4:3 (the usual format of new photos), otherwise a solver in the browser | Every photo is shown whole, and mixed shapes look like the fixed cycle |
 | Public language | German, Swiss spelling (`ss`, never `ß`) | |
 | Admin, code, docs language | English | |
@@ -63,7 +64,7 @@ automatic tagging, multiple languages.
 pyproject.toml, uv.lock
 design.md, CLAUDE.md
 src/gallery/
-  config.py      paths, image sizes, site title
+  config.py      paths, image sizes, site title and texts
   db.py          schema, migrations, queries
   files.py       safe file writing
   library.py     import, gallery folders, thumbnails, deletion
@@ -71,12 +72,13 @@ src/gallery/
   builder.py     generate dist/
   cli.py         commands
   admin/         Flask app, templates, static files
-site/            public index.html, galerien.html, style.css, app.js, layout.js
+site/            public index.html, galerien.html, ueber-mich.html, style.css, app.js, layout.js
+assets/          wallpaper.jpg (home page while no photo is chosen), about_image.jpg;
+                 at most 2400 px, without metadata
 tests/
 example_data/    not in git
 library/         not in git, THE FOLDER TO BACK UP
   gallery.db
-  wallpaper.jpg  home page background while no photo is chosen, optional
   originals/     <key>_<original name>, for photos without a gallery
     <slug>/      the same, one folder per gallery
   thumbs/        admin thumbnails, can be regenerated
@@ -224,10 +226,13 @@ Runs at `http://127.0.0.1:5050` (macOS uses port 5000 for AirPlay).
   150 MB for all 205. The real total for all 205 is 125 MB.
 
 **Wallpaper**: the chosen photo if it is published, with its own images and crop.
-Otherwise `library/wallpaper.jpg` is rendered like a photo, without
+Otherwise `assets/wallpaper.jpg` is rendered like a photo, without
 metadata, and written into the home page. Its name is derived separately, so it
 does not reveal a draft that is the same photo. Without the file the home page
 has a plain background.
+
+**About picture**: `assets/about_image.jpg` is rendered in the same way and written into
+the About page. Without the file the page shows only the text.
 
 **Data**: `photos.json` contains published photos only:
 
@@ -267,11 +272,14 @@ has a plain background.
 
 ## 9. Public site
 
-Two German pages, using relative paths so that they work at the domain root or in
-a subfolder. The header has the tabs **Home** and **Galerien**.
+Three German pages, using relative paths so that they work at the domain root or in
+a subfolder. The header has the tabs **Home**, **Galerien** and
+**Über mich**.
 
 - **Home** (`index.html`): wallpaper as a framed plate, below it title, short text, link to the galleries.
   Needs no JavaScript.
+- **About** (`ueber-mich.html`): one picture with heading and text beside it, on phones
+  below each other. Not connected to the database. Needs no JavaScript.
 - **Galleries** (`galerien.html`): sorted by name, each with cover (the chosen
   photo or the newest), name and photo count. Large and small covers alternate sides.
 - **Gallery** (`?galerie=voegel`): name, description, photo count, then the photos
@@ -308,7 +316,7 @@ a subfolder. The header has the tabs **Home** and **Galerien**.
   HTML.
 - Messages for an empty gallery, a loading error and disabled JavaScript.
 
-Title (`Martin von Ziegler`) and home page text are set in `config.py`. The home
+Title (`Martin von Ziegler`), home page text and About text are set in `config.py`. The home
 page text is English by the owner's choice.
 
 ## 10. Commands

@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import db, images
-from .config import HOME_TEXT, IMAGE_RECIPE, SITE_TITLE, Config
+from .config import ABOUT_TEXT, HOME_TEXT, IMAGE_RECIPE, SITE_TITLE, Config
 from .files import write_atomic
 from .library import WORKERS, Progress, find_original
 
@@ -84,15 +84,24 @@ def build(
         wallpaper = _wallpaper_tag(photo["images"], photo["width"], photo["height"])
     elif config.wallpaper.exists():
         try:
-            wallpaper, names = _build_wallpaper(config)
-            used |= names
+            files, width, height = _build_asset(config, config.wallpaper, b"wallpaper")
+            wallpaper = _wallpaper_tag(files, width, height)
+            used |= {Path(file["src"]).name for file in files}
         except Exception as error:
             result.failed.append((config.wallpaper.name, str(error)))
+    about_image = ""
+    if config.about_image.exists():
+        try:
+            files, width, height = _build_asset(config, config.about_image, b"about")
+            about_image = _about_tag(files, width, height)
+            used |= {Path(file["src"]).name for file in files}
+        except Exception as error:
+            result.failed.append((config.about_image.name, str(error)))
     write_atomic(
         config.dist / "photos.json",
         json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode(),
     )
-    _write_static_files(config, wallpaper)
+    _write_static_files(config, wallpaper, about_image)
     result.removed = _remove_unused(image_folder, used)
     return result
 
@@ -126,28 +135,39 @@ def _render(
     return True
 
 
-def _build_wallpaper(config: Config) -> tuple[str, set[str]]:
-    """Render library/wallpaper.jpg. Returns its HTML and the file names."""
-    data = config.wallpaper.read_bytes()
+def _build_asset(config: Config, path: Path, prefix: bytes) -> tuple[list[dict], int, int]:
+    """Render a picture from assets/. Returns its files, width and height."""
+    data = path.read_bytes()
     # The prefix gives a name of its own, unrelated to the same photo in the library.
-    key = hashlib.sha256(b"wallpaper" + data).hexdigest()[:12]
+    key = hashlib.sha256(prefix + data).hexdigest()[:12]
     image = images.to_srgb(images.open_jpeg(data))
     width, height = image.size
     _render(config, key, width, height, lambda: image)
     sizes = images.target_sizes(width, height)
-    names = [image_name(key, size) for size in sizes]
     files = [
-        {"src": f"img/{name}", "width": images.scaled(width, height, size)[0]}
-        for name, size in zip(names, sizes)
+        {"src": f"img/{image_name(key, size)}", "width": images.scaled(width, height, size)[0]}
+        for size in sizes
     ]
-    return _wallpaper_tag(files, width, height), set(names)
+    return files, width, height
+
+
+def _srcset(files: list[dict]) -> str:
+    return ", ".join(f"{file['src']} {file['width']}w" for file in files)
 
 
 def _wallpaper_tag(files: list[dict], width: int, height: int) -> str:
-    srcset = ", ".join(f"{file['src']} {file['width']}w" for file in files)
     # It covers the window, so the longer side decides how wide it is shown.
     shown = f"max(100vw, {round(100 * width / height)}vh)"
-    return f'<img id="wallpaper" src="{files[-1]["src"]}" srcset="{srcset}" sizes="{shown}" alt="">'
+    return f'<img id="wallpaper" src="{files[-1]["src"]}" srcset="{_srcset(files)}" sizes="{shown}" alt="">'
+
+
+def _about_tag(files: list[dict], width: int, height: int) -> str:
+    # The widths of #portrait in style.css.
+    shown = "(max-width: 45rem) 90vw, 40vw"
+    return (
+        f'<img id="portrait" src="{files[-1]["src"]}" srcset="{_srcset(files)}" '
+        f'sizes="{shown}" width="{width}" height="{height}" alt="">'
+    )
 
 
 def _export(photos) -> dict:
@@ -192,16 +212,18 @@ def _export(photos) -> dict:
     }
 
 
-def _write_static_files(config: Config, wallpaper: str) -> None:
+def _write_static_files(config: Config, wallpaper: str, about_image: str) -> None:
     versions = {}
     for name in ("style.css", "layout.js", "app.js"):
         content = (config.site / name).read_bytes()
         write_atomic(config.dist / name, content)
         # A changing address makes browsers load the new version.
         versions[name] = hashlib.sha256(content).hexdigest()[:8]
-    for name in ("galerien.html", "index.html"):
+    for name in ("galerien.html", "ueber-mich.html", "index.html"):
         page = (config.site / name).read_text("utf-8")
         page = page.replace("{{WALLPAPER}}", wallpaper)
+        page = page.replace("{{ABOUT_IMAGE}}", about_image)
+        page = page.replace("{{ABOUT_TEXT}}", html.escape(ABOUT_TEXT))
         page = page.replace("{{SITE_TITLE}}", html.escape(SITE_TITLE))
         page = page.replace("{{HOME_TEXT}}", html.escape(HOME_TEXT))
         for file, version in versions.items():

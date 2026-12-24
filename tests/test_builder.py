@@ -157,7 +157,7 @@ def test_missing_original_is_reported_and_left_out(conn, config):
 
 def test_pages_are_complete(conn, config):
     builder.build(conn, config)
-    for name in ("index.html", "galerien.html"):
+    for name in ("index.html", "ueber-mich.html", "galerien.html"):
         page = (config.dist / name).read_text()
         assert "{{" not in page and "style.css?v=" in page
     assert "app.js?v=" in page
@@ -186,6 +186,30 @@ def test_wallpaper(conn, config):
     result = builder.build(conn, config)
     assert [name for name, _ in result.failed] == ["wallpaper.jpg"]
     assert "<img" not in home.read_text()
+
+
+def test_about_page(conn, config, monkeypatch):
+    monkeypatch.setattr(builder, "ABOUT_TEXT", "Eins <b>\n\nZwei")
+    about = config.dist / "ueber-mich.html"
+    assert builder.build(conn, config).failed == []  # the picture is optional
+    assert "<img" not in about.read_text()
+    assert "Eins &lt;b&gt;\n\nZwei" in about.read_text()
+
+    data = jpeg((600, 900), camera="GeheimCam")
+    library.import_bytes(conn, config, data, "draft.jpg")
+    config.about_image.write_bytes(data)
+    builder.build(conn, config)
+    files = sorted(path.name for path in (config.dist / "img").iterdir())
+    assert len(files) == 3 and all(name in about.read_text() for name in files)
+    assert db.list_photos(conn)[0]["key"] not in dist_text(config)
+    with Image.open(config.dist / "img" / files[0]) as image:
+        assert not image.getexif()
+    assert builder.build(conn, config).removed == 0
+
+    config.about_image.write_bytes(b"broken")
+    result = builder.build(conn, config)
+    assert [name for name, _ in result.failed] == ["about_image.jpg"]
+    assert "<img" not in about.read_text()
 
 
 @pytest.mark.parametrize("size, ratio, position, expected", [

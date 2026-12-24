@@ -6,6 +6,8 @@ from pathlib import Path
 
 SITE_TITLE = "Martin von Ziegler"
 HOME_TEXT = "Memories of a beautiful world"
+# Line breaks are kept, an empty line starts a new paragraph.
+ABOUT_TEXT = "Hier steht bald ein Text über mich und meine Fotografie."
 
 # Longest edge of the public images, in pixels.
 IMAGE_SIZES = (400, 800, 1600, 2400)
@@ -21,12 +23,18 @@ PREVIEW_PORT = 8000
 
 ROOT = Path(__file__).resolve().parents[2]
 
+# Pictures that belong to the site itself, not to the photo library. Both optional.
+WALLPAPER = ROOT / "assets" / "wallpaper.jpg"  # home page, while no published photo is chosen
+ABOUT_IMAGE = ROOT / "assets" / "about_image.jpg"
+
 
 @dataclass(frozen=True)
 class Config:
     library: Path
     dist: Path
     site: Path = ROOT / "site"
+    wallpaper: Path = WALLPAPER
+    about_image: Path = ABOUT_IMAGE
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -39,11 +47,6 @@ class Config:
     @property
     def database(self) -> Path:
         return self.library / "gallery.db"
-
-    @property
-    def wallpaper(self) -> Path:
-        """Background of the home page while no published photo is chosen. Optional."""
-        return self.library / "wallpaper.jpg"
 
     @property
     def originals(self) -> Path:
