@@ -9,7 +9,10 @@
   {% if after %}<a id="after" href="{{ url_for('show_photo', key=after, **selected) }}">Next →</a>{% endif %}
 </nav>
 <div class="detail">
-  <img src="{{ url_for('original', key=photo.key) }}" alt="" width="{{ photo.width }}" height="{{ photo.height }}">
+  <div class="frame" id="frame" data-width="{{ photo.width }}" data-height="{{ photo.height }}" style="--ratio: {{ photo.width / photo.height }}">
+    <img src="{{ url_for('original', key=photo.key) }}" alt="" width="{{ photo.width }}" height="{{ photo.height }}">
+    <div id="crop" hidden></div>
+  </div>
   <form method="post" id="photo-form">
     <label>Title <input name="title" value="{{ photo.title }}"></label>
     <label>Description <textarea name="description" rows="4">{{ photo.description }}</textarea></label>
@@ -19,6 +22,23 @@
         <option value="">No gallery</option>
         {% for gallery in galleries %}<option value="{{ gallery.id }}" {% if photo.gallery_id == gallery.id %}selected{% endif %}>{{ gallery.name }}</option>{% endfor %}
       </select>
+    </label>
+    {% set custom = photo.crop_ratio and photo.crop_ratio not in ratios %}
+    {% set numbers = photo.crop_ratio.split(':') if custom else ['', ''] %}
+    <label>Format
+      <select name="ratio" id="ratio">
+        <option value="">Native</option>
+        {% for ratio in ratios %}<option {% if photo.crop_ratio == ratio %}selected{% endif %}>{{ ratio }}</option>{% endfor %}
+        <option value="custom" {% if custom %}selected{% endif %}>Custom</option>
+      </select>
+    </label>
+    <div class="row" id="custom-ratio" {% if not custom %}hidden{% endif %}>
+      <input name="ratio_width" id="ratio-width" type="number" min="0.01" max="10000" step="any" value="{{ numbers[0] }}" placeholder="16" aria-label="Ratio: width">
+      <span>:</span>
+      <input name="ratio_height" id="ratio-height" type="number" min="0.01" max="10000" step="any" value="{{ numbers[1] }}" placeholder="9" aria-label="Ratio: height">
+    </div>
+    <label id="position-label">Crop position (or drag the white box)
+      <input name="crop_position" id="crop-position" type="range" min="0" max="1" step="any" value="{{ photo.crop_position }}">
     </label>
     <label class="check"><input type="checkbox" name="published" id="published" {% if photo.published %}checked{% endif %}> Published</label>
     <p class="muted" id="needs-gallery" hidden>Only photos in a gallery can be published.</p>

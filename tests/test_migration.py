@@ -1,4 +1,4 @@
-"""From tags (version 1) to galleries (2), their descriptions (3) and exposure (4)."""
+"""From tags (version 1) to galleries (2), their descriptions (3), exposure (4) and crop (5)."""
 
 import re
 import sqlite3
@@ -30,7 +30,10 @@ CREATE INDEX photo_tags_by_tag ON photo_tags (tag_id);
 INSERT INTO tags VALUES (1, 'Berg', 'berg', 'berg'), (2, 'Reise 2', 'reise 2', 'reise-2');
 PRAGMA user_version = 1;
 """
-VERSION_3_PHOTOS = re.sub(r"  (exposure_time|aperture|iso|focal_length) .*\n", "", db.PHOTOS)
+VERSION_4_PHOTOS = re.sub(r"  (crop_ratio|crop_position) .*\n", "", db.PHOTOS)
+VERSION_3_PHOTOS = re.sub(
+    r"  (exposure_time|aperture|iso|focal_length) .*\n", "", VERSION_4_PHOTOS
+)
 
 
 @pytest.fixture
@@ -161,3 +164,20 @@ def test_exposure_is_read_from_the_originals(config):
     backup = sqlite3.connect(config.library / "gallery.db.v3.bak")
     assert backup.execute("PRAGMA user_version").fetchone()[0] == 3
     backup.close()
+
+
+def test_photos_stay_uncropped_when_the_crop_is_added(config):
+    config.library.mkdir()
+    raw = sqlite3.connect(config.database)
+    raw.executescript(
+        db.GALLERIES + VERSION_4_PHOTOS
+        + "INSERT INTO photos (sha256, key, original_name, width, height, iso, imported_at)"
+        " VALUES ('h', 'k', 'a.jpg', 3, 2, '200', '2021'); PRAGMA user_version = 4;"
+    )
+    raw.close()
+    conn = db.connect(config.database)
+    photo = db.get_photo(conn, "k")
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+    conn.close()
+    assert (photo["iso"], photo["crop_ratio"], photo["crop_position"]) == ("200", None, 0.5)
+    assert (config.library / "gallery.db.v4.bak").exists()

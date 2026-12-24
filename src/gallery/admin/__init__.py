@@ -10,10 +10,11 @@ from flask import (
     send_file, send_from_directory, url_for,
 )
 
-from .. import builder, db, library
+from .. import builder, db, images, library
 from ..config import Config
 
 LOCAL_NAMES = {"127.0.0.1", "localhost"}
+RATIOS = ("4:3", "3:2", "3:4")  # offered besides native and custom
 
 
 class Job:
@@ -168,7 +169,29 @@ def create_app(config: Config) -> Flask:
             selected=selected,
             before=before,
             after=after,
+            ratios=RATIOS,
         )
+
+    def entered_crop() -> tuple[str | None, float]:
+        """Ratio, or None for native, and position of the crop."""
+        ratio = request.form.get("ratio", "")
+        try:
+            position = float(request.form.get("crop_position", 0.5))
+        except ValueError:
+            position = -1
+        if not 0 <= position <= 1:
+            abort(400, "Invalid crop position")
+        if ratio == "custom":
+            try:
+                ratio = images.parse_ratio(
+                    request.form.get("ratio_width", ""),
+                    request.form.get("ratio_height", ""),
+                )
+            except ValueError as error:
+                abort(400, str(error))
+        elif ratio and ratio not in RATIOS:
+            abort(400, "Unknown ratio")
+        return ratio or None, position
 
     @app.post("/photo/<key>")
     def save_photo(key):
@@ -182,6 +205,7 @@ def create_app(config: Config) -> Flask:
                 abort(400, "Invalid date")
             if photo["taken_at"] and photo["taken_at"][:10] == taken_at:
                 taken_at = photo["taken_at"]  # unchanged: keep the time of day
+        crop_ratio, crop_position = entered_crop()
         _, after = neighbours(photo, selected)
         try:
             db.update_photo(
@@ -191,6 +215,8 @@ def create_app(config: Config) -> Flask:
                 taken_at=taken_at,
                 published="published" in request.form,
                 gallery_id=chosen_gallery(request.form.get("gallery")),
+                crop_ratio=crop_ratio,
+                crop_position=crop_position,
             )
         except db.NoGallery as error:
             abort(400, str(error))

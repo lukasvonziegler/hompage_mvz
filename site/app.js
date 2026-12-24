@@ -137,25 +137,19 @@ function createImage(photo, sizes) {
 }
 
 // A thumbnail appears softly once it has loaded.
-function createThumbnail(photo, { large, fullOnPhone }) {
-  const image = createImage(photo, `(max-width: 45rem) ${fullOnPhone ? 90 : 45}vw, ${large ? 60 : 30}vw`);
+function createThumbnail(photo, sizes) {
+  const image = createImage(photo, sizes);
   image.loading = "lazy";
   image.classList.add("loading");
-  image.classList.toggle("upright", photo.width < photo.height);
   for (const type of ["load", "error"]) image.addEventListener(type, () => image.classList.remove("loading"));
   return image;
 }
 
-// The style sheet decides which places in the layout are large; this only
-// tells the browser which image file to load for them.
-function createTile(photo, index) {
+function createTile(photo) {
   const tile = document.createElement("div");
   tile.className = "tile";
   const link = document.createElement("a");
-  const image = createThumbnail(photo, {
-    large: index % 12 === 0 || index % 12 === 7,
-    fullOnPhone: index % 3 === 0 || (index % 3 === 1 && index === visible.length - 1),
-  });
+  const image = createThumbnail(photo, "100vw"); // placeTiles sets the real size
   link.href = address(gallery, photo);
   link.append(image);
   onPlainClick(link, () => go(address(gallery, photo), { state: { opened: true } }));
@@ -172,16 +166,44 @@ function createTile(photo, index) {
   return tile;
 }
 
+// Same condition as in the style sheet.
+const phone = matchMedia("(max-width: 45rem)");
+let placedWidth = 0;
+
+// Gives each tile of the open gallery its place, see layout.js.
+function placeTiles() {
+  placedWidth = grid.clientWidth;
+  if (!gallery || !placedWidth) return;
+  const style = getComputedStyle(grid);
+  const { height, tiles: places } = arrangePhotos(visible.map((photo) => photo.width / photo.height), {
+    width: placedWidth,
+    columnGap: parseFloat(style.columnGap),
+    rowGap: parseFloat(style.rowGap),
+    phone: phone.matches,
+  });
+  grid.style.height = `${height}px`;
+  [...tiles.values()].forEach((tile, index) => {
+    const place = places[index];
+    tile.style.left = `${place.x}px`;
+    tile.style.top = `${place.y}px`;
+    tile.style.width = `${place.width}px`;
+    tile.style.height = `${place.height}px`;
+    // Tells the browser which image file to load.
+    tile.querySelector("img").sizes = `${Math.ceil(100 * place.width / innerWidth)}vw`;
+  });
+}
+
+new ResizeObserver(() => { if (grid.clientWidth !== placedWidth) placeTiles(); }).observe(grid);
+
 function createCard(entry, index) {
   const tile = document.createElement("div");
   tile.className = "tile";
   const link = document.createElement("a");
   const own = photosOf(entry);
   // Newest photo as cover.
-  const image = createThumbnail(own[0], {
-    large: index % 4 === 0 || index % 4 === 3 || (index % 4 === 2 && index === galleries.length - 1),
-    fullOnPhone: true,
-  });
+  const large = index % 4 === 0 || index % 4 === 3 || (index % 4 === 2 && index === galleries.length - 1);
+  const image = createThumbnail(own[0], `(max-width: 45rem) 90vw, ${large ? 60 : 30}vw`);
+  image.classList.toggle("upright", own[0].width < own[0].height);
   image.alt = "";
   const name = document.createElement("h2");
   name.textContent = entry.name;
@@ -208,10 +230,11 @@ function renderOverview() {
   if (gallery === shownGallery) return;
   shownGallery = gallery;
   tiles.clear();
-  visible.forEach((photo, index) => tiles.set(photo.key, createTile(photo, index)));
+  visible.forEach((photo) => tiles.set(photo.key, createTile(photo)));
   grid.replaceChildren(...tiles.values());
   grid.hidden = !gallery;
   $("galleries").hidden = Boolean(gallery);
+  placeTiles();
   $("back").hidden = !gallery;
   $("tab").setAttribute("aria-current", gallery ? "true" : "page");
   $("heading").textContent = gallery ? gallery.name : "Galerien";

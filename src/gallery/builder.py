@@ -13,7 +13,7 @@ from .config import HOME_TEXT, IMAGE_RECIPE, SITE_TITLE, Config
 from .files import write_atomic
 from .library import WORKERS, Progress, find_original
 
-GENERATED_IMAGE = re.compile(r"[0-9a-f]{12}-r\d+-\d+\.webp")
+GENERATED_IMAGE = re.compile(r"[0-9a-f]{12}-r\d+(-c\d+x\d+x\d+x\d+)?-\d+\.webp")
 
 
 @dataclass
@@ -34,8 +34,20 @@ class BuildResult:
         return text
 
 
-def image_name(key: str, size: int) -> str:
-    return f"{key}-r{IMAGE_RECIPE}-{size}.webp"
+def image_name(key: str, size: int, crop=None) -> str:
+    """The crop is part of the name, so browsers never show an earlier one."""
+    part = f"-c{'x'.join(map(str, crop))}" if crop else ""
+    return f"{key}-r{IMAGE_RECIPE}{part}-{size}.webp"
+
+
+def _public_shape(photo) -> tuple[int, int, tuple | None]:
+    """Width, height and crop of a photo as shown on the site."""
+    width, height = photo["width"], photo["height"]
+    crop = images.crop_box(width, height, photo["crop_ratio"], photo["crop_position"])
+    if crop:
+        left, top, right, bottom = crop
+        width, height = right - left, bottom - top
+    return width, height, crop
 
 
 def build(
@@ -82,20 +94,24 @@ def build(
 
 
 def _render_photo(config: Config, photo) -> bool:
-    return _render(
-        config, photo["key"], photo["width"], photo["height"],
-        lambda: images.to_srgb(
-            images.open_jpeg(find_original(config, photo).read_bytes())
-        ),
-    )
+    width, height, crop = _public_shape(photo)
+
+    def load():
+        data = find_original(config, photo).read_bytes()
+        image = images.to_srgb(images.open_jpeg(data))
+        return image.crop(crop) if crop else image
+
+    return _render(config, photo["key"], width, height, load, crop)
 
 
-def _render(config: Config, key: str, width: int, height: int, load) -> bool:
+def _render(
+    config: Config, key: str, width: int, height: int, load, crop=None
+) -> bool:
     """Create missing images of a photo. Returns whether there was work to do."""
     missing = [
         (size, path)
         for size in images.target_sizes(width, height)
-        if not (path := config.dist / "img" / image_name(key, size)).exists()
+        if not (path := config.dist / "img" / image_name(key, size, crop)).exists()
     ]
     if not missing:
         return False
@@ -136,7 +152,7 @@ def _export(photos) -> dict:
             "name": photo["gallery_name"],
             "description": photo["gallery_description"],
         }
-        width, height = photo["width"], photo["height"]
+        width, height, crop = _public_shape(photo)
         exported.append({
             "key": photo["key"],
             "title": photo["title"],
@@ -153,7 +169,7 @@ def _export(photos) -> dict:
             "height": height,
             "images": [
                 {
-                    "src": f"img/{image_name(photo['key'], size)}",
+                    "src": f"img/{image_name(photo['key'], size, crop)}",
                     "width": images.scaled(width, height, size)[0],
                 }
                 for size in images.target_sizes(width, height)
@@ -167,7 +183,7 @@ def _export(photos) -> dict:
 
 def _write_static_files(config: Config, wallpaper: str) -> None:
     versions = {}
-    for name in ("style.css", "app.js"):
+    for name in ("style.css", "layout.js", "app.js"):
         content = (config.site / name).read_bytes()
         write_atomic(config.dist / name, content)
         # A changing address makes browsers load the new version.

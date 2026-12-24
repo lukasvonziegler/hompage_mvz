@@ -25,7 +25,8 @@ Importing, building and previewing also work from the admin GUI. Typical steps:
 
 1. Import photos.
 2. Select them in the library, move them to a gallery, choose **Publish**.
-3. **Build site**, then **Preview**.
+3. Open a photo to edit its text or choose a format (native, 4:3, 3:2, 3:4, custom).
+4. **Build site**, then **Preview**.
 
 Only published photos in a gallery reach the website, as resized WebP images without
 metadata. The website shows title, description,

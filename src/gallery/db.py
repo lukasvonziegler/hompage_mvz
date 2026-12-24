@@ -11,7 +11,7 @@ from PIL import Image
 
 from . import images
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 EXPOSURE_COLUMNS = ("exposure_time", "aperture", "iso", "focal_length")
 
 GALLERIES = """
@@ -45,6 +45,8 @@ CREATE TABLE photos (
   aperture      TEXT,
   iso           TEXT,
   focal_length  TEXT,
+  crop_ratio    TEXT,
+  crop_position REAL NOT NULL DEFAULT 0.5,
   CHECK (published = 0 OR gallery_id IS NOT NULL)
 );
 CREATE INDEX photos_by_gallery ON photos (gallery_id);
@@ -117,10 +119,9 @@ def connect(path: Path) -> sqlite3.Connection:
             f" PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
         )
         return conn
-    if version in (2, 3):
-        if version == 2:
-            _upgrade(conn, path, 2, _add_gallery_description)
-        _upgrade(conn, path, 3, _add_exposure)
+    if version in UPGRADES:
+        for old in range(version, SCHEMA_VERSION):
+            _upgrade(conn, path, old, UPGRADES[old])
         return conn
     conn.close()
     if version > SCHEMA_VERSION:
@@ -178,6 +179,15 @@ def _fill_exposure(conn: sqlite3.Connection, path: Path) -> None:
             (metadata.exposure_time, metadata.aperture, metadata.iso,
              metadata.focal_length, photo_id),
         )
+
+
+def _add_crop(conn: sqlite3.Connection, path: Path) -> None:
+    conn.execute("ALTER TABLE photos ADD COLUMN crop_ratio TEXT")
+    conn.execute("ALTER TABLE photos ADD COLUMN crop_position REAL NOT NULL DEFAULT 0.5")
+
+
+# The step from each version to the next one.
+UPGRADES = {2: _add_gallery_description, 3: _add_exposure, 4: _add_crop}
 
 
 def _version(conn: sqlite3.Connection) -> int:
@@ -242,15 +252,17 @@ def get_photo_by_id(conn, photo_id: int):
 
 
 def update_photo(
-    conn, photo_id: int, *, title, description, taken_at, published, gallery_id
+    conn, photo_id: int, *, title, description, taken_at, published, gallery_id,
+    crop_ratio, crop_position
 ):
     if published and gallery_id is None:
         raise NoGallery("Choose a gallery before publishing this photo")
     with conn:
         conn.execute(
             "UPDATE photos SET title = ?, description = ?, taken_at = ?, published = ?,"
-            " gallery_id = ? WHERE id = ?",
-            (title, description, taken_at, int(published), gallery_id, photo_id),
+            " gallery_id = ?, crop_ratio = ?, crop_position = ? WHERE id = ?",
+            (title, description, taken_at, int(published), gallery_id, crop_ratio,
+             crop_position, photo_id),
         )
 
 

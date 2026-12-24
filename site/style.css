@@ -8,13 +8,15 @@
   --edge-line: #ffffff24; /* just inside each picture, so that dark ones do not dissolve into the wall */
   --margin: clamp(1.25rem, 5.5vw, 6rem);
   --column-gap: clamp(1rem, 2.6vw, 2.75rem);
-  /* With 3:2 pictures this makes two small plates exactly as high as a large one. */
-  --row-gap: calc(var(--column-gap) * 2 / 3);
+  /* With 4:3 pictures this makes two small plates exactly as high as a large one. */
+  --row-gap: calc(var(--column-gap) * 3 / 4);
   --slow: .7s cubic-bezier(.25, .1, .25, 1);
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html { background: var(--wall); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* Without a fixed place, an appearing scroll bar would change the layout of the plates. */
+html:has(#grid) { scrollbar-gutter: stable; }
 html:has(#viewer[open]) { overflow: hidden; overscroll-behavior: none; }
 body {
   margin: 0;
@@ -60,23 +62,23 @@ h1 { margin: 0; font-size: clamp(2.9rem, 6vw, 7rem); font-weight: 400; line-heig
 #lead { white-space: pre-line; }
 #status { color: var(--muted); font-style: italic; }
 
-.grid { row-gap: var(--row-gap); padding-bottom: clamp(4rem, 9vw, 9rem); }
+.grid { row-gap: var(--row-gap); margin-bottom: clamp(4rem, 9vw, 9rem); }
 .tile { position: relative; min-width: 0; }
 .grid a { display: block; }
 .grid a:focus-visible { outline-offset: .4rem; }
-.grid img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; outline: 1px solid var(--edge-line); outline-offset: -1px; transition: opacity var(--slow), outline-color var(--slow), outline-offset var(--slow); }
+.grid img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; outline: 1px solid var(--edge-line); outline-offset: -1px; transition: opacity var(--slow), outline-color var(--slow), outline-offset var(--slow); }
 .grid img.upright { object-fit: contain; padding: 4%; outline-color: var(--hairline); }
 .grid img.loading { opacity: 0; }
 @media (hover: hover) {
   .tile:hover img { outline-color: var(--muted); outline-offset: .4rem; }
 }
 
-/* A cycle of twelve: large plate with two small ones, three, the reverse, three. */
-#grid .tile { grid-column: span 4; }
-#grid .tile:nth-child(12n+1) { grid-column: 1 / span 8; grid-row: span 2; }
-#grid .tile:nth-child(12n+7) { grid-column: 1 / span 4; }
-#grid .tile:nth-child(12n+8) { grid-column: 5 / span 8; grid-row: span 2; }
-#grid .tile:nth-child(12n+9) { grid-column: 1 / span 4; }
+/* app.js sets place and size of each tile, as calculated in layout.js. */
+#grid { display: block; position: relative; }
+#grid .tile { position: absolute; }
+#grid a, #grid img { height: 100%; }
+#grid img { aspect-ratio: auto; }
+#grid .info { bottom: 0; aspect-ratio: auto; }
 
 /* Spreads of two, the large picture changing sides. */
 #galleries { row-gap: clamp(2.5rem, 5.5vw, 6rem); align-items: end; }
@@ -89,7 +91,7 @@ h1 { margin: 0; font-size: clamp(2.9rem, 6vw, 7rem); font-weight: 400; line-heig
 #galleries a p { margin: .2rem 0 0; font-style: italic; color: var(--muted); }
 
 /* Lies over the picture and lets clicks through, except on button and panel. */
-.info { position: absolute; z-index: 1; top: 0; left: 0; right: 0; aspect-ratio: 3 / 2; pointer-events: none; }
+.info { position: absolute; z-index: 1; top: 0; left: 0; right: 0; aspect-ratio: 4 / 3; pointer-events: none; }
 .info button { position: absolute; z-index: 1; top: .75rem; right: .75rem; width: 2rem; height: 2rem; padding: 0; border-radius: 50%; background: var(--wall); font-size: 1.2rem; font-style: italic; line-height: 1; opacity: 0; pointer-events: auto; transition: opacity var(--slow); }
 .tile:hover .info button, .info button:focus-visible, .info.open button { opacity: 1; }
 /* Like the small label beside a picture in an exhibition. */
@@ -109,7 +111,7 @@ h1 { margin: 0; font-size: clamp(2.9rem, 6vw, 7rem); font-weight: 400; line-heig
 }
 
 /* Full view: controls above, picture, caption below. Wide windows: all text in a column at the side. */
-#viewer { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--wall); color: var(--ink); overflow: hidden; }
+#viewer { width: 100%; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--wall); color: var(--ink); overflow: hidden; }
 /* Leaves sideways swiping to app.js instead of the browser's back gesture. */
 #viewer { overscroll-behavior: none; touch-action: pan-y pinch-zoom; }
 #viewer[open] { display: grid; grid-template: auto minmax(0, 1fr) auto / 5rem 2.75rem 2.75rem 1fr auto; align-items: center; padding: .5rem 1.25rem 1.25rem; }
@@ -164,9 +166,6 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.25; stro
   .home main:not(:has(#wallpaper)) { align-content: center; grid-template-rows: auto; }
   #heading, .note { grid-column: 1 / -1; }
   .note { margin-top: .75rem; }
-  /* One plate across, then two side by side. */
-  #grid .tile:nth-child(n) { grid-column: span 6; grid-row: auto; }
-  #grid .tile:nth-child(3n+1), #grid .tile:nth-child(3n+2):last-child { grid-column: 1 / -1; }
   #galleries .tile:nth-child(n) { grid-column: 1 / -1; }
   #galleries h2 { margin-top: .8rem; }
 }
