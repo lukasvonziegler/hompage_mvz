@@ -76,3 +76,8 @@ table .row { flex-wrap: nowrap; }
 .panel input[type=file] { display: block; margin-top: .4rem; }
 #drop.over { border-color: var(--accent); }
 @media (max-width: 760px) { .detail { grid-template-columns: 1fr; } .bulk { position: static; } }
+.fields { display: grid; gap: .9rem; }
+.fields label { display: grid; gap: .25rem; }
+.fields p { margin: 0; }
+.site-picture { display: block; max-width: 100%; max-height: 20rem; }
+.reset { margin-top: .75rem; }

@@ -8,8 +8,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import db, images
-from .config import ABOUT_TEXT, HOME_TEXT, IMAGE_RECIPE, SITE_TITLE, Config
+from . import db, images, settings
+from .config import IMAGE_RECIPE, Config
 from .files import write_atomic
 from .library import WORKERS, Progress, find_original
 
@@ -77,31 +77,36 @@ def build(
     used = {
         Path(image["src"]).name for photo in data["photos"] for image in photo["images"]
     }
-    wallpaper = ""
+    wallpaper, wallpaper_file = "", settings.picture(config, "wallpaper")
     chosen = next((photo["key"] for photo in photos if photo["wallpaper"]), None)
     if chosen:  # published, so its images exist already
         photo = next(photo for photo in data["photos"] if photo["key"] == chosen)
         wallpaper = _wallpaper_tag(photo["images"], photo["width"], photo["height"])
-    elif config.wallpaper.exists():
+    elif wallpaper_file.exists():
         try:
-            files, width, height = _build_asset(config, config.wallpaper, b"wallpaper")
+            files, width, height = _build_asset(config, wallpaper_file, b"wallpaper")
             wallpaper = _wallpaper_tag(files, width, height)
             used |= {Path(file["src"]).name for file in files}
         except Exception as error:
-            result.failed.append((config.wallpaper.name, str(error)))
-    about_image = ""
-    if config.about_image.exists():
+            result.failed.append((wallpaper_file.name, str(error)))
+    about_image, about_file = "", settings.picture(config, "about_image")
+    if about_file.exists():
         try:
-            files, width, height = _build_asset(config, config.about_image, b"about")
+            files, width, height = _build_asset(config, about_file, b"about")
             about_image = _about_tag(files, width, height)
             used |= {Path(file["src"]).name for file in files}
         except Exception as error:
-            result.failed.append((config.about_image.name, str(error)))
+            result.failed.append((about_file.name, str(error)))
     write_atomic(
         config.dist / "photos.json",
         json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode(),
     )
-    _write_static_files(config, wallpaper, about_image)
+    texts = {
+        name.upper(): html.escape(text) for name, text in settings.texts(conn).items()
+    }
+    _write_static_files(
+        config, texts | {"WALLPAPER": wallpaper, "ABOUT_IMAGE": about_image}
+    )
     result.removed = _remove_unused(image_folder, used)
     return result
 
@@ -136,7 +141,7 @@ def _render(
 
 
 def _build_asset(config: Config, path: Path, prefix: bytes) -> tuple[list[dict], int, int]:
-    """Render a picture from assets/. Returns its files, width and height."""
+    """Render a picture of the site itself. Returns its files, width and height."""
     data = path.read_bytes()
     # The prefix gives a name of its own, unrelated to the same photo in the library.
     key = hashlib.sha256(prefix + data).hexdigest()[:12]
@@ -214,7 +219,7 @@ def _export(photos) -> dict:
     }
 
 
-def _write_static_files(config: Config, wallpaper: str, about_image: str) -> None:
+def _write_static_files(config: Config, values: dict[str, str]) -> None:
     versions = {}
     for name in ("style.css", "layout.js", "app.js"):
         content = (config.site / name).read_bytes()
@@ -223,13 +228,10 @@ def _write_static_files(config: Config, wallpaper: str, about_image: str) -> Non
         versions[name] = hashlib.sha256(content).hexdigest()[:8]
     for name in ("galerien.html", "ueber-mich.html", "index.html"):
         page = (config.site / name).read_text("utf-8")
-        page = page.replace("{{WALLPAPER}}", wallpaper)
-        page = page.replace("{{ABOUT_IMAGE}}", about_image)
-        page = page.replace("{{ABOUT_TEXT}}", html.escape(ABOUT_TEXT))
-        page = page.replace("{{SITE_TITLE}}", html.escape(SITE_TITLE))
-        page = page.replace("{{HOME_TEXT}}", html.escape(HOME_TEXT))
         for file, version in versions.items():
             page = page.replace(f'"{file}"', f'"{file}?v={version}"')
+        # In one pass, so that text looking like a placeholder stays text.
+        page = re.sub(r"\{\{([A-Z_]+)\}\}", lambda match: values[match[1]], page)
         write_atomic(config.dist / name, page.encode())
 
 

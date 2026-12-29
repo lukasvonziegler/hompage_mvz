@@ -11,7 +11,7 @@ from PIL import Image
 
 from . import images
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 EXPOSURE_COLUMNS = ("exposure_time", "aperture", "iso", "focal_length")
 
 GALLERIES = """
@@ -22,6 +22,14 @@ CREATE TABLE galleries (
   slug        TEXT NOT NULL UNIQUE,
   description TEXT NOT NULL DEFAULT '',
   position    INTEGER NOT NULL DEFAULT 0
+);
+"""
+
+# Texts of the site. A missing row means the default in config.py.
+SETTINGS = """
+CREATE TABLE settings (
+  name  TEXT PRIMARY KEY,
+  value TEXT NOT NULL
 );
 """
 
@@ -128,7 +136,7 @@ def connect(path: Path) -> sqlite3.Connection:
         return conn
     if version == 0:
         conn.executescript(
-            f"BEGIN IMMEDIATE; {GALLERIES} {PHOTOS}"
+            f"BEGIN IMMEDIATE; {GALLERIES} {PHOTOS} {SETTINGS}"
             f" PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
         )
         return conn
@@ -214,6 +222,10 @@ def _add_gallery_order(conn: sqlite3.Connection, path: Path) -> None:
     _order_by_name(conn)
 
 
+def _add_settings(conn: sqlite3.Connection, path: Path) -> None:
+    conn.execute(SETTINGS)
+
+
 def _order_by_name(conn: sqlite3.Connection) -> None:
     """The order in which galleries were shown before it could be chosen."""
     rows = conn.execute("SELECT id, name FROM galleries").fetchall()
@@ -223,7 +235,7 @@ def _order_by_name(conn: sqlite3.Connection) -> None:
 # The step from each version to the next one.
 UPGRADES = {
     2: _add_gallery_description, 3: _add_exposure, 4: _add_crop, 5: _add_choices,
-    6: _add_gallery_order,
+    6: _add_gallery_order, 7: _add_settings,
 }
 
 
@@ -243,7 +255,7 @@ def migrate(path: Path) -> Path | None:
         shutil.copy2(path, backup)
         # Foreign keys are off here, as SQLite requires for rebuilding a table.
         conn.executescript(
-            f"BEGIN IMMEDIATE; {TAGS_TO_GALLERIES}"
+            f"BEGIN IMMEDIATE; {TAGS_TO_GALLERIES} {SETTINGS}"
             f" PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
         )
         _order_by_name(conn)
@@ -318,6 +330,11 @@ def chosen_photos(conn):
     ).fetchall()
 
 
+def clear_wallpaper(conn) -> None:
+    with conn:
+        conn.execute("UPDATE photos SET wallpaper = 0 WHERE wallpaper = 1")
+
+
 def set_published(conn, photo_ids: Iterable[int], published: bool) -> None:
     """Changes all of the photos or, if one has no gallery, none of them."""
     try:
@@ -344,6 +361,27 @@ def set_gallery(conn, photo_ids: Iterable[int], gallery_id: int | None) -> None:
             " cover = CASE WHEN gallery_id IS ? THEN cover ELSE 0 END WHERE id = ?",
             [(gallery_id, gallery_id, gallery_id, photo_id) for photo_id in photo_ids],
         )
+
+
+# --- Settings of the site ---------------------------------------------------
+
+
+def get_settings(conn) -> dict[str, str]:
+    return dict(conn.execute("SELECT name, value FROM settings").fetchall())
+
+
+def save_settings(conn, values: dict[str, str | None]) -> None:
+    """None removes a setting."""
+    with conn:
+        for name, value in values.items():
+            if value is None:
+                conn.execute("DELETE FROM settings WHERE name = ?", (name,))
+            else:
+                conn.execute(
+                    "INSERT INTO settings (name, value) VALUES (?, ?)"
+                    " ON CONFLICT (name) DO UPDATE SET value = excluded.value",
+                    (name, value),
+                )
 
 
 # --- Galleries ------------------------------------------------------------

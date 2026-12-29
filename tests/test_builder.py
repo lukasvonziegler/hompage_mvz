@@ -5,7 +5,7 @@ import pytest
 from conftest import jpeg
 from PIL import Image, ImageCms
 
-from gallery import builder, db, images, library
+from gallery import builder, db, images, library, settings
 
 
 def add(conn, config, name, *, published=True, gallery="Alle", **options):
@@ -200,8 +200,8 @@ def test_wallpaper(conn, config):
     assert "<img" not in home.read_text()
 
 
-def test_about_page(conn, config, monkeypatch):
-    monkeypatch.setattr(builder, "ABOUT_TEXT", "Eins <b>\n\nZwei")
+def test_about_page(conn, config):
+    settings.save_texts(conn, site_title="T", home_text="", about_text="Eins <b>\n\nZwei")
     about = config.dist / "ueber-mich.html"
     assert builder.build(conn, config).failed == []  # the picture is optional
     assert "<img" not in about.read_text()
