@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Site{% endblock %}
+{% block head %}<script src="{{ url_for('static', filename='site.js') }}" defer></script>{% endblock %}
+{% block main %}
+<p>Texts and pictures of the website itself. Changes show on the site after <strong>Build site</strong>.</p>
+<section class="panel">
+  <h2>Texts</h2>
+  <form method="post" id="texts" class="fields">
+    <label>Title <input name="site_title" required value="{{ texts.site_title }}"></label>
+    <label>Text on the home page <textarea name="home_text" rows="3">{{ texts.home_text }}</textarea></label>
+    <label>Text on the About page <textarea name="about_text" rows="10">{{ texts.about_text }}</textarea></label>
+    <p class="muted">Line breaks are kept. An empty line starts a new paragraph.</p>
+    <div class="row"><button class="primary">Save texts</button></div>
+  </form>
+</section>
+{% for picture in pictures %}
+<section class="panel" id="{{ picture.name }}">
+  <h2>{{ picture.label }}</h2>
+  {% if picture.src %}<img class="site-picture" src="{{ picture.src }}" alt="">{% endif %}
+  <p>{{ picture.source }}</p>
+  {% if picture.draft %}<p class="muted">“{{ picture.draft }}” is chosen as wallpaper, but is still a draft. It is used once published.</p>{% endif %}
+  <form method="post" action="{{ url_for('upload_site_picture', name=picture.name) }}" enctype="multipart/form-data" class="row"
+    {% if picture.photo %}data-confirm="“{{ picture.photo }}” is chosen as wallpaper. Replace it with this file?"{% endif %}>
+    <label class="grow">Replace with a JPEG file <input type="file" name="file" accept="image/jpeg" required></label>
+    <button>Replace</button>
+  </form>
+  {% if picture.changed %}
+  <form method="post" action="{{ url_for('reset_site_picture', name=picture.name) }}" class="reset"
+    data-confirm="Go back to the default picture? An uploaded file moves to library/trash/, and a chosen photo stays in its gallery.">
+    <button>Use default</button>
+  </form>
+  {% endif %}
+</section>
+{% endfor %}
+{% endblock %}

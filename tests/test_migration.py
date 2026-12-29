@@ -1,5 +1,5 @@
 """From tags (version 1) to galleries (2), their descriptions (3), exposure (4),
-crop (5), chosen pictures (6) and the order of galleries (7)."""
+crop (5), chosen pictures (6), the order of galleries (7) and settings (8)."""
 
 import re
 import sqlite3
@@ -90,6 +90,7 @@ def test_migration(old, config, capsys):
     assert [(g["name"], g["position"]) for g in db.list_galleries(conn)] == [
         ("Berg", 1), ("Reise 2", 2)
     ]
+    assert db.get_settings(conn) == {}
     assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
     assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     conn.close()
@@ -217,6 +218,28 @@ def test_order_starts_by_name_with_a_backup(config):
     backup.close()
 
 
+def test_settings_are_added_with_a_backup(config):
+    config.library.mkdir()
+    raw = sqlite3.connect(config.database)
+    raw.executescript(
+        db.GALLERIES + db.PHOTOS
+        + "INSERT INTO galleries VALUES (1, 'Berg', 'berg', 'berg', 'D', 1);"
+        "INSERT INTO photos (sha256, key, original_name, title, width, height, gallery_id,"
+        " published, imported_at, wallpaper) VALUES ('h', 'k', 'a.jpg', 'T', 3, 2, 1, 1, '2021', 1);"
+        "PRAGMA user_version = 7;"
+    )
+    before = [tuple(raw.execute(f"SELECT * FROM {t}").fetchone()) for t in ("photos", "galleries")]
+    raw.close()
+    conn = db.connect(config.database)
+    after = [tuple(conn.execute(f"SELECT * FROM {t}").fetchone()) for t in ("photos", "galleries")]
+    assert after == before and db.get_settings(conn) == {}
+    conn.close()
+    backup = sqlite3.connect(config.library / "gallery.db.v7.bak")
+    assert backup.execute("PRAGMA user_version").fetchone()[0] == 7
+    assert backup.execute("SELECT title FROM photos").fetchall() == [("T",)]
+    backup.close()
+
+
 def test_upgraded_and_new_databases_are_equal(config, tmp_path):
     config.library.mkdir()
     raw = sqlite3.connect(config.database)
@@ -226,7 +249,7 @@ def test_upgraded_and_new_databases_are_equal(config, tmp_path):
     def shape(path):
         conn = db.connect(path)
         columns = {
-            (table, *tuple(row)[1:5]) for table in ("photos", "galleries")
+            (table, *tuple(row)[1:5]) for table in ("photos", "galleries", "settings")
             for row in conn.execute(f"PRAGMA table_info({table})")
         }
         indexes = {tuple(row)[1:] for row in conn.execute("PRAGMA index_list(photos)")}

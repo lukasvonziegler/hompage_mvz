@@ -46,7 +46,7 @@ h1 { margin: 0; font-size: clamp(2.9rem, 6vw, 7rem); font-weight: 400; line-heig
 .home { min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; }
 .home main { flex: 1; grid-template-rows: minmax(0, 1fr) auto auto; padding-bottom: clamp(1.75rem, 5vh, 3.5rem); }
 .home h1 { grid-area: 2 / 1 / span 2 / span 8; align-self: end; margin-left: -.04em; hyphens: manual; }
-.home p { grid-area: 2 / 9 / auto / span 4; margin: 0; font-size: 1.3rem; font-style: italic; line-height: 1.35; }
+.home p { grid-area: 2 / 9 / auto / span 4; margin: 0; font-size: 1.3rem; font-style: italic; line-height: 1.35; white-space: pre-line; overflow-wrap: anywhere; }
 .enter { grid-area: 3 / 9 / auto / span 4; justify-self: start; margin-top: .5rem; padding: .3rem 0; text-decoration: underline 1px var(--hairline); text-underline-offset: .4em; transition: color var(--slow), text-decoration-color var(--slow); }
 .enter:hover { color: var(--heather); text-decoration-color: currentColor; }
 /* contain: size lets the plate take the space that is left, whatever its own height. */

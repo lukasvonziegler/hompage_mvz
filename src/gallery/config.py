@@ -4,6 +4,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+# Defaults: the Site page of the admin GUI can replace these texts and the two
+# pictures below.
 SITE_TITLE = "Martin von Ziegler"
 HOME_TEXT = "Memories of a beautiful world"
 # Line breaks are kept, an empty line starts a new paragraph.
@@ -55,6 +57,11 @@ class Config:
     @property
     def thumbs(self) -> Path:
         return self.library / "thumbs"
+
+    @property
+    def site_pictures(self) -> Path:
+        """Pictures uploaded on the Site page of the admin GUI."""
+        return self.library / "site"
 
     @property
     def trash(self) -> Path:

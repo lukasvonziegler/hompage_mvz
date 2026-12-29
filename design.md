@@ -1,7 +1,7 @@
 # Design: photo gallery
 
 Status: MVP implemented; tags replaced by galleries, awaiting feedback.
-Last updated 2026-12-24.
+Last updated 2026-12-29.
 
 ## 1. Goal
 
@@ -35,8 +35,9 @@ automatic tagging, multiple languages.
 | Frontend | Plain HTML, CSS, JS; no npm, no CDN, no external fonts | Works for years, no third-party requests |
 | Look | Like a photo book on black: black wall, soft white ink, pale heather as the only accent, Baskerville or a similar system serif, large and small plates with wide margins | Photos are the focus; a faint line inside each picture keeps an edge on dark ones |
 | Photo format | Native unless a crop is chosen: 4:3, 3:2, 3:4 or a custom ratio; stored as numbers, applied by the build | Originals stay untouched, a crop can be changed at any time |
-| Preview and wallpaper | Chosen on the photo page, one per gallery and one for the site, stored in the database | Replacing asks first; `assets/wallpaper.jpg` is the fallback |
-| Pictures of the site itself | `assets/`, in git: default wallpaper and About picture, paths in `config.py` | They are part of the site, not of the photo collection |
+| Preview and wallpaper | Chosen on the photo page, one per gallery and one for the site, stored in the database | Replacing asks first. An uploaded wallpaper replaces the choice and the other way round: the last one counts |
+| Texts and pictures of the site itself | Set on the Site page of the admin: texts in the database, uploads in `library/site/`. Defaults in `config.py` and `assets/` | Editing needs no code and leaves git clean; a test library has its own |
+| About picture | Upload only, never a photo from the library | The page is independent of the galleries |
 | Gallery layout | Fixed cycle if all photos are 4:3 (the usual format of new photos), otherwise a solver in the browser | Every photo is shown whole, and mixed shapes look like the fixed cycle |
 | Public language | German, Swiss spelling (`ss`, never `ß`) | |
 | Admin, code, docs language | English | |
@@ -65,7 +66,8 @@ automatic tagging, multiple languages.
 pyproject.toml, uv.lock
 design.md, CLAUDE.md
 src/gallery/
-  config.py      paths, image sizes, site title and texts
+  config.py      paths, image sizes, default title and texts
+  settings.py    texts and pictures of the site
   db.py          schema, migrations, queries
   files.py       safe file writing
   library.py     import, gallery folders, thumbnails, deletion
@@ -83,7 +85,8 @@ library/         not in git, THE FOLDER TO BACK UP
   originals/     <key>_<original name>, for photos without a gallery
     <slug>/      the same, one folder per gallery
   thumbs/        admin thumbnails, can be regenerated
-  trash/         originals of deleted photos
+  site/          uploaded wallpaper.jpg and about_image.jpg
+  trash/         originals of deleted photos, replaced site pictures
 dist/            not in git, can always be rebuilt
 ```
 
@@ -126,6 +129,11 @@ CREATE TABLE galleries (
   description TEXT NOT NULL DEFAULT '',
   position INTEGER NOT NULL DEFAULT 0   -- order on the website and in menus
 );
+
+CREATE TABLE settings (                 -- texts of the site
+  name  TEXT PRIMARY KEY,               -- site_title, home_text, about_text
+  value TEXT NOT NULL                   -- no row: the default in config.py
+);
 ```
 
 - `name_key` exists because SQLite's `NOCASE` ignores case only for ASCII, so
@@ -147,6 +155,8 @@ CREATE TABLE galleries (
 - Version 6 added cover and wallpaper in the same way (`gallery.db.v5.bak`).
 - Version 7 added the order of the galleries in the same way (`gallery.db.v6.bak`).
   It starts in the order of the names, as before.
+- Version 8 added the settings in the same way (`gallery.db.v7.bak`). The table starts
+  empty, so the site stays as it was.
 - A cover that moves to another gallery is no longer a cover.
 - Default journal mode, not WAL: the folder may be shared between macOS and a
   Linux sandbox, where WAL is unreliable.
@@ -204,6 +214,15 @@ Runs at `http://127.0.0.1:5050` (macOS uses port 5000 for AirPlay).
 - Renaming to an existing name offers to merge.
 - Deleting keeps the photos, as drafts without a gallery.
 
+**Site**
+- Title (required), home page text and About text. A text equal to its default is
+  not stored. Leaving with unsaved text asks first.
+- Wallpaper and About picture: shows which one is in use, replaces it with a JPEG or
+  goes back to the default. Files are checked before they are stored; a replaced
+  upload moves to `library/trash/`.
+- Uploading a wallpaper asks first if a photo is chosen, and then unticks it. Choosing
+  a photo later wins again; the upload stays as fallback, also while the photo is a draft.
+
 **Import, build, preview**
 - Import by folder path or by dropping files. Files upload one at a time, so
   one large request is never needed.
@@ -233,12 +252,13 @@ Runs at `http://127.0.0.1:5050` (macOS uses port 5000 for AirPlay).
   150 MB for all 205. The real total for all 205 is 125 MB.
 
 **Wallpaper**: the chosen photo if it is published, with its own images and crop.
-Otherwise `assets/wallpaper.jpg` is rendered like a photo, without
+Otherwise the uploaded wallpaper or, without one,
+`assets/wallpaper.jpg` is rendered like a photo, without
 metadata, and written into the home page. Its name is derived separately, so it
 does not reveal a draft that is the same photo. Without the file the home page
 has a plain background.
 
-**About picture**: `assets/about_image.jpg` is rendered in the same way and written into
+**About picture**: the upload or `assets/about_image.jpg` is rendered in the same way and written into
 the About page. Without the file the page shows only the text.
 
 **Data**: `photos.json` contains published photos only:
@@ -324,8 +344,8 @@ a subfolder. The header has the tabs **Home**, **Galerien** and
   HTML.
 - Messages for an empty gallery, a loading error and disabled JavaScript.
 
-Title (`Martin von Ziegler`), home page text and About text are set in `config.py`. The home
-page text is English by the owner's choice.
+Title (`Martin von Ziegler`), home page text and About text are set on the Site page of the admin GUI, with defaults in
+`config.py`. They are inserted as text, never as HTML. The default home page text is English by the owner's choice.
 
 ## 10. Commands
 
@@ -352,6 +372,7 @@ Automated tests use small generated images and a temporary library, never
 - Build: drafts and private fields never in `dist/`, no metadata in images,
   Adobe RGB converted, no enlarging, second build renders nothing, unpublished
   photos disappear, unrelated files are not deleted, crops replace the whole photo
+- Site settings: defaults, escaping, damaged uploads, last chosen wallpaper wins
 - Admin: foreign `Host` and `Origin` rejected
 
 The public site and GUI are also checked in a browser at desktop and phone size.

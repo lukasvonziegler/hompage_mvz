@@ -36,19 +36,18 @@ date, camera, lens and exposure; file names and the time of day are never publis
 
 | Folder | Content | In git |
 |---|---|---|
-| `library/` | Originals in gallery folders, database, trash. **Back this up.** | no |
+| `library/` | Originals in gallery folders, database, uploaded site pictures, trash. **Back this up.** | no |
 | `dist/` | Generated website, can be rebuilt at any time | no |
 | `src/gallery/` | Import, admin GUI, build | yes |
 | `site/` | Source of the public pages | yes |
-| `assets/` | Default wallpaper and the picture of the About page | yes |
+| `assets/` | Default wallpaper and default picture of the About page | yes |
 
-The site title, home page text, About text (`ABOUT_TEXT`), the paths of the two
-pictures in `assets/` and the image sizes are set in `src/gallery/config.py`.
-To change the home page background or the preview picture of a gallery, open a
-photo in the admin GUI, tick the box and build. Without a chosen photo the home page
-shows `assets/wallpaper.jpg`. To change the picture of the About page, replace
-`assets/about_image.jpg` and build. Files in `assets/` are in git, so remove private
-metadata first.
+Change the site title, the texts, the wallpaper and the About picture on the **Site**
+page of the admin GUI, then build. They are stored in `library/`. What was never
+changed comes from `src/gallery/config.py` and `assets/`; the image sizes are set in
+`config.py` too. Files in `assets/` are in git, so remove private metadata first.
+To use a photo from the library as wallpaper or as preview picture of a gallery, open
+it, tick the box and build. For the wallpaper, the last choice counts.
 Change galleries in the admin GUI, not by moving files in `library/originals/`.
 
 ## Development

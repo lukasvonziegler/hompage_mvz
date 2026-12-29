@@ -10,7 +10,7 @@ from flask import (
     send_file, send_from_directory, url_for,
 )
 
-from .. import builder, db, images, library
+from .. import builder, db, images, library, settings
 from ..config import Config
 
 LOCAL_NAMES = {"127.0.0.1", "localhost"}
@@ -174,7 +174,11 @@ def create_app(config: Config) -> Flask:
             ratios=RATIOS,
             covers={p["gallery_id"]: p for p in chosen if p["cover"]},
             wallpaper=wallpaper,
-            wallpaper_file=config.wallpaper.exists(),
+            wallpaper_file=(
+                "The uploaded file"
+                if settings.uploaded_picture(config, "wallpaper").exists()
+                else "The file assets/wallpaper.jpg" if config.wallpaper.exists() else None
+            ),
         )
 
     def entered_crop() -> tuple[str | None, float]:
@@ -312,6 +316,76 @@ def create_app(config: Config) -> Flask:
         db.delete_gallery(conn(), gallery_id)
         library.arrange_originals(conn(), config)
         return redirect(url_for("show_galleries"))
+
+    # --- Texts and pictures of the site itself ---
+
+    def site_picture(name: str, label: str, photo=None) -> dict:
+        """What the Site page shows. A chosen photo counts once it is published."""
+        path = settings.picture(config, name)
+        uploaded = path == settings.uploaded_picture(config, name)
+        title = photo and (photo["title"] or photo["original_name"])
+        result = {
+            "name": name, "label": label, "photo": title,
+            "changed": uploaded or photo is not None,
+        }
+        if photo and photo["published"]:
+            return result | {
+                "src": url_for("thumbnail", key=photo["key"]),
+                "source": f"Now: the photo “{title}” from the library.",
+            }
+        if not path.exists():
+            return result | {"draft": title, "source": "Now: no picture."}
+        return result | {
+            "draft": title,
+            "src": url_for("show_site_picture", name=name, v=path.stat().st_mtime_ns),
+            "source": "Now: the uploaded file." if uploaded else "Now: the default picture.",
+        }
+
+    @app.get("/site")
+    def show_site():
+        chosen = next((p for p in db.chosen_photos(conn()) if p["wallpaper"]), None)
+        return render_template(
+            "site.html",
+            texts=settings.texts(conn()),
+            pictures=[
+                site_picture("wallpaper", "Wallpaper of the home page", chosen),
+                site_picture("about_image", "Picture of the About page"),
+            ],
+        )
+
+    @app.post("/site")
+    def save_site():
+        try:
+            settings.save_texts(
+                conn(), **{name: request.form[name] for name in settings.DEFAULT_TEXTS}
+            )
+        except ValueError as error:
+            abort(400, str(error))
+        return redirect(url_for("show_site"))
+
+    def known_picture(name: str) -> str:
+        return name if name in settings.PICTURES else abort(404)
+
+    @app.get("/site/<name>")
+    def show_site_picture(name):
+        path = settings.picture(config, known_picture(name))
+        if not path.exists():
+            abort(404)
+        return send_file(path, mimetype="image/jpeg")
+
+    @app.post("/site/<name>")
+    def upload_site_picture(name):
+        upload = request.files.get("file") or abort(400, "Choose a file")
+        try:
+            settings.save_picture(conn(), config, known_picture(name), upload.read())
+        except ValueError as error:
+            abort(400, str(error))
+        return redirect(url_for("show_site", _anchor=name))
+
+    @app.post("/site/<name>/reset")
+    def reset_site_picture(name):
+        settings.reset_picture(conn(), config, known_picture(name))
+        return redirect(url_for("show_site", _anchor=name))
 
     # --- Import, build, preview ---
 
